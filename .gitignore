@@ -20,3 +20,15 @@ user_settings.json
 # 系统文件
 Thumbs.db
 .DS_Store
+
+# 工具链二进制（uv*.exe 曾被误提交，导致仓库 22MB）
+tools/
+tool/
+# 运行日志与打包物
+*.log
+*.zip
+check.txt
+# 音频/视频样本
+*.wav
+*.mp3
+*.mp4

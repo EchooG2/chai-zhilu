@@ -1,6 +1,9 @@
 import json
 import logging
+import os
 import time
+from collections import OrderedDict
+from pathlib import Path
 
 import httpx
 from openai import OpenAI
@@ -99,6 +102,113 @@ PROMPT_PRESETS = {
 }
 
 
+def _env_int(name: str, default: int, lo: int = 0, hi: int = 10000) -> int:
+    """Read an int from the environment, clamped, with a sane fallback."""
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        return max(lo, min(hi, int(raw)))
+    except ValueError:
+        log.warning(f"Ignoring invalid {name}={raw!r}, using {default}")
+        return default
+
+
+def _max_retries_default() -> int:
+    """SDK-level retries for 429/5xx/timeouts (openai backs off exponentially)."""
+    return _env_int("LIVETRANSLATE_MAX_RETRIES", 2, lo=0, hi=8)
+
+
+def _cache_size_default() -> int:
+    """0 disables the cache entirely."""
+    return _env_int("LIVETRANSLATE_CACHE_SIZE", 256, lo=0, hi=4096)
+
+
+GLOSSARY_FILE = Path(__file__).parent / "glossary.txt"
+
+
+def _load_glossary() -> dict:
+    """Load 'source => target' pairs from glossary.txt (missing file = opt-out).
+
+    Accepted separators: '=>', TAB, or a single '='. Lines starting with '#' and
+    blank lines are ignored. Keeping this opt-in means an absent file changes
+    nothing about the prompt.
+    """
+    try:
+        if not GLOSSARY_FILE.exists():
+            return {}
+        raw = GLOSSARY_FILE.read_text("utf-8", errors="replace")
+    except OSError as e:
+        log.warning(f"Glossary unavailable: {e}")
+        return {}
+    terms = {}
+    for line in raw.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        for sep in ("=>", "\t", "="):
+            if sep in line:
+                src, _, tgt = line.partition(sep)
+                src, tgt = src.strip(), tgt.strip()
+                if src and tgt:
+                    terms[src] = tgt
+                break
+    if terms:
+        log.info(f"Glossary loaded: {len(terms)} term(s) from {GLOSSARY_FILE.name}")
+    return terms
+
+
+class _TranslationCache:
+    """LRU cache for repeated source segments.
+
+    Live subtitles repeat whole lines constantly (greetings, "next slide",
+    boilerplate questions). Caching them avoids paying for the same text twice
+    and makes the repeated line appear instantly.
+    """
+
+    def __init__(self, maxsize: int = 256):
+        self._maxsize = max(0, int(maxsize))
+        self._data = OrderedDict()
+        self.hits = 0
+        self.misses = 0
+
+    def __len__(self):
+        return len(self._data)
+
+    def get(self, key):
+        if self._maxsize <= 0:
+            return None
+        if key in self._data:
+            self._data.move_to_end(key)
+            self.hits += 1
+            return self._data[key]
+        self.misses += 1
+        return None
+
+    def put(self, key, value):
+        if self._maxsize <= 0 or not value:
+            return
+        self._data[key] = value
+        self._data.move_to_end(key)
+        while len(self._data) > self._maxsize:
+            self._data.popitem(last=False)
+
+    def clear(self):
+        self._data.clear()
+        self.hits = 0
+        self.misses = 0
+
+    def stats(self) -> dict:
+        total = self.hits + self.misses
+        return {
+            "size": len(self._data),
+            "maxsize": self._maxsize,
+            "hits": self.hits,
+            "misses": self.misses,
+            "hit_rate": round(self.hits / total, 3) if total else 0.0,
+        }
+
+
 def make_openai_client(
     api_base: str, api_key: str, proxy: str = "none", timeout=None
 ) -> OpenAI:
@@ -108,7 +218,11 @@ def make_openai_client(
         # through LIVETRANSLATE_API_KEY.
         log.warning("No translation API key configured")
         api_key = "not-configured"
-    kwargs = {"base_url": api_base, "api_key": api_key}
+    kwargs = {
+        "base_url": api_base,
+        "api_key": api_key,
+        "max_retries": _max_retries_default(),
+    }
     if timeout is not None:
         kwargs["timeout"] = httpx.Timeout(timeout, connect=5.0)
     if proxy == "system":
@@ -217,6 +331,8 @@ class Translator:
     ):
         self._client = make_openai_client(api_base, api_key, proxy, timeout=timeout)
         self._api_key_configured = bool(str(api_key or "").strip())
+        self._cache = _TranslationCache(_cache_size_default())
+        self._glossary = _load_glossary()
         self._no_system_role = no_system_role
         if thinking_style is None:
             # Legacy configs only carry the no_think bool
@@ -286,6 +402,8 @@ class Translator:
         t = Translator.__new__(Translator)
         t._client = self._client
         t._api_key_configured = self._api_key_configured
+        t._cache = self._cache
+        t._glossary = self._glossary
         t._no_system_role = self._no_system_role
         t._thinking_style = self._thinking_style
         t._json_response = self._json_response
@@ -316,6 +434,14 @@ class Translator:
         except (KeyError, IndexError, ValueError) as e:
             log.warning(f"Bad prompt template, falling back to default: {e}")
             prompt = DEFAULT_PROMPT.format(source_lang=src, target_lang=tgt)
+        if self._glossary:
+            terms = "\n".join(
+                f"- {src} -> {tgt}" for src, tgt in self._glossary.items()
+            )
+            prompt += (
+                "\n\nTerminology (use these exact renderings; never "
+                "paraphrase or transliterate them):\n" + terms
+            )
         if self._json_response:
             prompt += '\nRespond in JSON format: {"t": "translated text"}'
         return prompt
@@ -385,8 +511,25 @@ class Translator:
                 "settings or set LIVETRANSLATE_API_KEY"
             )
 
+    def _cache_key(self, text: str, source_language: str):
+        return (text.strip().casefold(), source_language, self._target_language)
+
+    @property
+    def cache_stats(self) -> dict:
+        """Cache observability for the benchmark / logs."""
+        return self._cache.stats()
+
+    def clear_cache(self):
+        self._cache.clear()
+
     def translate(self, text: str, source_language: str = "en"):
         self._ensure_api_key()
+        key = self._cache_key(text, source_language)
+        cached = self._cache.get(key)
+        if cached is not None:
+            log.debug(f"TL cache hit: {text[:40]!r}")
+            return cached
+        self._cache.put(key, None)  # count the miss before the call
         system_prompt = self._build_system_prompt(source_language)
         if self._streaming:
             result = self._translate_streaming(system_prompt, text)
@@ -395,6 +538,7 @@ class Translator:
         if self._check_repetition(result):
             raise RepetitionError(result)
         self._append_history(text, result)
+        self._cache.put(key, result)
         return result
 
     def translate_iter(self, text: str, source_language: str = "en"):
@@ -406,10 +550,17 @@ class Translator:
         Caller should use the last yielded value as the final result.
         """
         self._ensure_api_key()
+        key = self._cache_key(text, source_language)
+        cached = self._cache.get(key)
+        if cached is not None:
+            log.debug(f"TL cache hit (iter): {text[:40]!r}")
+            yield cached
+            return
         system_prompt = self._build_system_prompt(source_language)
         if not self._streaming:
             result = self._translate_sync(system_prompt, text)
             self._append_history(text, result)
+            self._cache.put(key, result)
             yield result
             return
 
@@ -449,6 +600,7 @@ class Translator:
         if self._check_repetition(result):
             raise RepetitionError(result)
         self._append_history(text, result)
+        self._cache.put(key, result)
         yield result
 
     def _extract_json_translation(self, raw: str) -> str:
