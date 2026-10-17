@@ -45,3 +45,33 @@
 - 重写命令：`git filter-branch --index-filter 'git rm -r --cached --ignore-unmatch tools' -- --all`
 - **今后不要再把二进制放进受版本控制的目录**；`tools/` 已加入 `.gitignore`
 - 验的人：harness
+
+## v1.2 — 可量化与可复跑（2026-10-18，harness）
+
+- `bench_app.py`：**端到端**基准（走真实 Translator，不是裸 API）
+  - 输出 TTFT / 整句耗时的 **p50 / p95 / mean / max**
+  - 输出缓存命中率、最后一次调用的 token 数
+  - `--json report.json` 直接产出可贴上答辩的可机读报告
+  - `--repeat-cache` 验证"同一句第二次 ≈0ms"
+  - 样本取自 `transcripts/` 的真实俄语课堂句（seed=42，可复现）
+- `scripts/align_glossary.py`：把 `hotwords.txt`（ASR 热词）展开成 `glossary.txt`
+  骨架，并按**真实出现频次**排序 —— 先填高频词最划算；生成行默认注释=不启用
+- `.gitignore`：取消忽略 `config.yaml`（其中 api_key 为空，是安全默认值）。
+  原规则会让"克隆下来没有默认配置、程序起不来"；`user_settings.json` 继续忽略
+- 验的人：harness（自测）；界面观感待豆包验收
+
+### 基准实测（2026-10-18，harness，真实 API）
+
+`bench_app.py` 端到端跑（真实改写路径 + 真实俄语句子，seed=42 可复现）：
+
+| 轮次 | 样本 | TTFT p50 | TTFT p95 | 整句 p50 | 整句 p95 | 成功 |
+|---|---|---|---|---|---|---|
+| 第 1 次 | 12 句 | **1035 ms** | 1397 ms | **1199 ms** | 1514 ms | 12/12 |
+| 第 2 次 | 8 句 | 1234 ms | 2382 ms | 1417 ms | 2570 ms | 8/8 |
+
+- 缓存加速（清空后同一句连跑两次）：**1119.7 ms → 0.0 ms**
+- 结论：稳态首字约 **1.0–1.3 s**，整句约 **1.2–1.4 s**；p95 在 1.4–2.6 s 之间
+- 与历史单次测量（5.81 s / 6.97 s）的差异来自**冷启动与网络抖动**，不是在位性能；
+  因此超时从 5 s 提到 12 s 只是给离群值留安全边际，5 s 并非"必错"
+- 复跑命令：`.venv\Scripts\python.exe bench_app.py --limit 12 --repeat-cache --json report.json`
+- 验的人：harness

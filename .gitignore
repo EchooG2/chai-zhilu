@@ -10,7 +10,6 @@ transcripts/
 models/
 
 # 密钥与本地配置（含 API key，禁止提交）
-config.yaml
 user_settings.json
 
 # 手动备份文件
@@ -32,3 +31,4 @@ check.txt
 *.wav
 *.mp3
 *.mp4
+# config.yaml 是默认配置（api_key 为空），必须进库，否则克隆下来跑不起来
