@@ -29,3 +29,19 @@
 - `.gitignore`：补 `tools/`、`*.log`、`*.zip`、`check.txt`、媒体样本；停止跟踪误入库的 `tools/uv*.exe`
 - 真实 API 回归：`tokens=119+8`，译文正确，`RESULT: TRANSLATION WORKS`
 - 验的人：harness（自测）；界面观感待豆包验收
+
+## 历史重写：哈希映射（2026-10-18，harness）
+
+为使仓库从 22.55 MB 降到 441 KiB，剔除了基线里误提交的 `tools/uv*.exe`，**历史被重写，旧哈希作废**。
+引用旧哈希的 QA / 记录请按下表换算：
+
+| 旧哈希 | 新哈希 | 提交 |
+|---|---|---|
+| `57b29f4` | `0a1870d` | 基线 v1.0 茶译路 |
+| `ec27ea7` | `192cf47` | 添加 CHANGELOG 协作协议 |
+| `3162926` | `3d3fe1b` | v1.1 translator 加固（429 重试 / LRU 缓存 / 术语表） |
+
+- 重写前整仓备份：`F:\AIWORKS\livetranslate-git\repo-before-rewrite.bundle`（20.48 MB，可用 `git clone` 恢复）
+- 重写命令：`git filter-branch --index-filter 'git rm -r --cached --ignore-unmatch tools' -- --all`
+- **今后不要再把二进制放进受版本控制的目录**；`tools/` 已加入 `.gitignore`
+- 验的人：harness
