@@ -50,6 +50,7 @@ from model_manager import (
     normalize_funasr_model_key,
     resolve_custom_whisper_model,
 )
+import ui_theme
 from i18n import t, LANGUAGES
 from subtitle_settings import SubtitleSettingsWidget
 
@@ -99,6 +100,9 @@ class ControlPanel(QWidget):
         super().__init__()
         self._config = config
         self.setWindowTitle(t("window_control_panel"))
+        # 统一深色卡片主题（QSS 会级联到所有子控件）
+        if hasattr(ui_theme, "PANEL_QSS"):
+            self.setStyleSheet(ui_theme.PANEL_QSS)
         self.setMinimumSize(480, 420)
         self.resize(520, min(650, available_screen_height(self)))
 

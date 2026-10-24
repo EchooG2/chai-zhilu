@@ -151,3 +151,133 @@ QPushButton:pressed {
 # ── 字幕条像素预算 ────────────────────────────────────────────────────────
 BAR_HEIGHT_RATIO = 0.62   # 字幕条最多占用窗口高度的比例
 BAR_BOTTOM_SLACK = 4   # 给圆角/描边留一点余量
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# 控制面板 / 对话框（深色卡片风，与原生的浅色控件混搭问题一次解决）
+# ══════════════════════════════════════════════════════════════════════════
+PANEL_QSS = """
+QWidget { background: #14171f; color: #d7dce8; font-size: 12px; }
+QTabWidget::pane {
+    border: 1px solid rgba(255,255,255,26);
+    border-radius: 12px;
+    background: #181c26;
+    top: -1px;
+}
+QTabBar::tab {
+    background: transparent;
+    color: #8d97ad;
+    padding: 7px 14px;
+    margin-right: 2px;
+    border: 1px solid transparent;
+    border-top-left-radius: 9px;
+    border-top-right-radius: 9px;
+}
+QTabBar::tab:selected {
+    background: #222835;
+    color: #eaf2ff;
+    border-color: rgba(255,255,255,26);
+    border-bottom-color: #222835;
+}
+QTabBar::tab:hover:!selected { color: #c6d2e6; }
+
+QGroupBox {
+    border: 1px solid rgba(255,255,255,22);
+    border-radius: 10px;
+    margin-top: 12px;
+    padding: 10px 8px 8px 8px;
+    background: #1a1f2a;
+    font-weight: 600;
+    color: #cfd8ea;
+}
+QGroupBox::title {
+    subcontrol-origin: margin;
+    left: 10px;
+    padding: 0 5px;
+    color: #7cc4ff;
+}
+
+QPushButton {
+    background: rgba(255,255,255,16);
+    border: 1px solid rgba(255,255,255,34);
+    border-radius: 8px;
+    padding: 5px 12px;
+    color: #d7dce8;
+}
+QPushButton:hover { background: rgba(255,255,255,30); border-color: rgba(255,255,255,62); }
+QPushButton:pressed { background: rgba(255,255,255,8); }
+QPushButton:default {
+    background: rgba(124,196,255,40);
+    border-color: rgba(124,196,255,110);
+    color: #eaf6ff;
+    font-weight: 600;
+}
+QPushButton:disabled { color: #6b7488; border-color: rgba(255,255,255,16); }
+
+QComboBox, QLineEdit, QSpinBox, QDoubleSpinBox {
+    background: #11141b;
+    border: 1px solid rgba(255,255,255,30);
+    border-radius: 7px;
+    padding: 4px 8px;
+    selection-background-color: #2f6fb3;
+}
+QComboBox:hover, QLineEdit:hover, QSpinBox:hover, QDoubleSpinBox:hover {
+    border-color: rgba(255,255,255,54);
+}
+QComboBox:focus, QLineEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {
+    border-color: #7cc4ff;
+}
+QComboBox::drop-down { border: none; width: 18px; }
+QComboBox QAbstractItemView {
+    background: #171b24;
+    border: 1px solid rgba(255,255,255,30);
+    selection-background-color: #2a3446;
+    outline: none;
+}
+
+QCheckBox, QRadioButton { spacing: 7px; color: #c6d0e2; }
+QCheckBox::indicator, QRadioButton::indicator { width: 15px; height: 15px; }
+QCheckBox::indicator:unchecked, QRadioButton::indicator:unchecked {
+    border: 1px solid rgba(255,255,255,60);
+    background: #11141b;
+    border-radius: 4px;
+}
+QCheckBox::indicator:checked, QRadioButton::indicator:checked {
+    background: #7cc4ff;
+    border: 1px solid #7cc4ff;
+    border-radius: 4px;
+}
+QRadioButton::indicator { border-radius: 8px; }
+
+QLabel { background: transparent; }
+QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; border: none; }
+QScrollBar:vertical { width: 8px; background: transparent; margin: 2px; }
+QScrollBar::handle:vertical {
+    background: rgba(255,255,255,52); border-radius: 4px; min-height: 26px;
+}
+QScrollBar::handle:vertical:hover { background: rgba(255,255,255,90); }
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0; }
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none; }
+
+QListWidget, QTableWidget, QPlainTextEdit, QTextEdit {
+    background: #11141b;
+    border: 1px solid rgba(255,255,255,24);
+    border-radius: 8px;
+    selection-background-color: #2a3446;
+}
+QProgressBar {
+    background: #11141b;
+    border: 1px solid rgba(255,255,255,22);
+    border-radius: 6px;
+    text-align: center;
+    color: #aab4c6;
+    font-size: 10px;
+}
+QProgressBar::chunk { background: #7cc4ff; border-radius: 5px; }
+QToolTip {
+    background: #1b2130;
+    color: #e7eefb;
+    border: 1px solid rgba(255,255,255,40);
+    padding: 4px 6px;
+}
+"""

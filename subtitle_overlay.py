@@ -1288,26 +1288,15 @@ class SubtitleOverlay(QWidget):
         if self._view_mode != "bar" or getattr(msg, "speaker", "teacher") != "teacher":
             return
         if msg._translated:
-            self._bar_trans_label.setText(
-                _escape(
-                    self._fit_bar_text(
-                        msg._translated, ui_theme.BAR_MAX_TRANS_LINES
-                    )
-                )
+            trans, orig = self._fit_bar_content(
+                msg._translated, msg._original or ""
             )
-            self._bar_orig_label.setText(
-                _escape(
-                    self._fit_bar_text(
-                        msg._original,
-                        ui_theme.BAR_MAX_ORIG_LINES,
-                        label=self._bar_orig_label,
-                    )
-                )
-            )
+            self._bar_trans_label.setText(_escape(trans))
+            self._bar_orig_label.setText(_escape(orig))
         else:
+            trans, _ = self._fit_bar_content(msg._original or "", "")
             self._bar_trans_label.setText(
-                _escape(self._fit_bar_text(msg._original, ui_theme.BAR_MAX_TRANS_LINES))
-                or t("bar_placeholder")
+                _escape(trans) or t("bar_placeholder")
             )
             self._bar_orig_label.setText("")
 
@@ -1446,17 +1435,87 @@ class SubtitleOverlay(QWidget):
         self._kick_idle()
         super().enterEvent(event)
 
+    def _measure_height(self, text: str, font, width: int) -> int:
+        """真实像素高度（boundingRect 返回像素，不是行数）。"""
+        from PyQt6.QtCore import QRect
+        from PyQt6.QtCore import Qt as _Qt
+        from PyQt6.QtGui import QFontMetrics
+
+        fm = QFontMetrics(font)
+        flags = int(_Qt.TextFlag.TextWordWrap.value)
+        rect = fm.boundingRect(QRect(0, 0, max(80, width), 100000), flags, text or " ")
+        return rect.height()
+
+    def _bar_budget_height(self) -> int:
+        bar_h = max(96, int(self.height() * ui_theme.BAR_HEIGHT_RATIO))
+        return max(70, bar_h - 2 * ui_theme.PAD_V - ui_theme.GAP_LINES
+                   - ui_theme.BAR_BOTTOM_SLACK)
+
+    def _fit_bar_content(self, trans_text: str, orig_text: str):
+        """逐级缩字号直到放得下；仍放不下就先牺牲原文、最后才截断译文。"""
+        avail_w = self._bar_available_width()
+        budget = self._bar_budget_height()
+        fam_t = self._bar_trans_label.font().family()
+        fam_o = self._bar_orig_label.font().family()
+
+        # 1) 双语都放得下
+        for pt in range(ui_theme.TRANS_PT_MAX, ui_theme.TRANS_PT_MIN - 1, -1):
+            ft = QFont(fam_t, pt, QFont.Weight.DemiBold)
+            o_pt = max(ui_theme.ORIG_PT_MIN, int(round(pt * 0.62)))
+            fo = QFont(fam_o, o_pt)
+            h_t = self._measure_height(trans_text, ft, avail_w)
+            h_o = self._measure_height(orig_text, fo, avail_w) if orig_text else 0
+            if h_t + h_o + ui_theme.GAP_LINES <= budget:
+                self._bar_trans_label.setFont(ft)
+                self._bar_orig_label.setFont(fo)
+                return trans_text, orig_text
+
+        # 2) 放弃原文行，保住译文
+        for pt in range(ui_theme.TRANS_PT_MAX, ui_theme.TRANS_PT_MIN - 1, -1):
+            ft = QFont(fam_t, pt, QFont.Weight.DemiBold)
+            if self._measure_height(trans_text, ft, avail_w) + ui_theme.GAP_LINES <= budget:
+                self._bar_trans_label.setFont(ft)
+                self._bar_orig_label.setFont(QFont(fam_o, ui_theme.ORIG_PT_MIN))
+                return trans_text, ""
+
+        # 3) 最小字号 + 二分截断译文
+        ft = QFont(fam_t, ui_theme.TRANS_PT_MIN, QFont.Weight.DemiBold)
+        self._bar_trans_label.setFont(ft)
+        self._bar_orig_label.setFont(QFont(fam_o, ui_theme.ORIG_PT_MIN))
+        lo, hi = 0, len(trans_text)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if self._measure_height(trans_text[:mid].rstrip() + "…", ft, avail_w) <= budget:
+                lo = mid
+            else:
+                hi = mid - 1
+        return ((trans_text[:lo].rstrip() + "…") if lo else "…"), ""
+
     def _relayout_bar_width(self):
-        """Keep the lecture bar from stretching edge to edge."""
+        """Bar geometry: capped width, deterministic height, centred, refit text."""
         if not hasattr(self, "_subtitle_bar"):
             return
-        max_w = max(320, int(self.width() * ui_theme.MAX_BAR_WIDTH_RATIO))
-        self._subtitle_bar.setMaximumWidth(max_w)
-        layout = self._container.layout()
-        if layout is not None:
-            layout.setAlignment(
-                self._subtitle_bar, Qt.AlignmentFlag.AlignHCenter
+        if getattr(self, "_relayout_busy", False):
+            return
+        self._relayout_busy = True
+        try:
+            max_w = max(320, int(self.width() * ui_theme.MAX_BAR_WIDTH_RATIO))
+            # setFixedWidth, not setMaximumWidth: the layout used to give the bar
+            # only ~490 px while _bar_available_width() assumed 722 px, so text
+            # wrapped into more lines than the fitter predicted and got clipped.
+            self._subtitle_bar.setFixedWidth(max_w)
+            self._subtitle_bar.setFixedHeight(
+                max(96, int(self.height() * ui_theme.BAR_HEIGHT_RATIO))
             )
+            layout = self._container.layout()
+            if layout is not None:
+                layout.setAlignment(
+                    self._subtitle_bar, Qt.AlignmentFlag.AlignHCenter
+                )
+            if getattr(self, "_view_mode", "") == "bar":
+                self._refresh_bar()
+        finally:
+            self._relayout_busy = False
 
     def apply_style(self, style: dict):
         s = {**DEFAULT_STYLE, **style}
