@@ -2,7 +2,7 @@
 
 # 全局热键：隐藏/显示悬浮字幕窗。可选 ctrl/alt/shift/win + 字母/数字/f1-f12/space，
 # 用 + 号连接，小写。例如 ctrl+alt+h、ctrl+shift+f5。被占用时启动日志会提示。
-hotkey_hide: "ctrl+alt+h"
+hotkey_hide: "ctrl+alt+x"
 
 audio:
   # WASAPI loopback device name (null = default output device)

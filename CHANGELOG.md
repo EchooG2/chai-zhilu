@@ -121,12 +121,17 @@ GPL-3.0 для производной работы в целом» допуст�
   独立 daemon 线程内注册并跑 `PeekMessage` 消息泵（实测 Qt 的
   `QAbstractNativeEventFilter` 不转发无窗口的线程消息，故不用 Qt 事件过滤器），
   命中后从辅助线程发射 `activated` 信号，Qt 自动排队回主线程执行 UI 切换
-- `main.py`：默认组合 `Ctrl+Alt+H` 切换悬浮窗隐藏/显示（复用托盘 `on_toggle_overlay`）；
-  配置从 `config.yaml` 顶层 `hotkey_hide` 读取（user_settings.json 会被面板重写覆盖，
-  故稳定配置放在 config.yaml）；注册失败仅告警不阻塞启动
+- `main.py`：默认组合 `Ctrl+Alt+X`（左手单手可按：左 Ctrl/Alt 离 X 最近；
+  避开 QQ 的 Ctrl+Alt+Z、有道 Ctrl+Alt+D、百度翻译 Ctrl+Alt+F）切换悬浮窗
+  隐藏/显示（复用托盘 `on_toggle_overlay`）；配置从 `config.yaml` 顶层
+  `hotkey_hide` 读取（user_settings.json 会被面板重写覆盖，故稳定配置放在 config.yaml）；
+  注册失败仅告警不阻塞启动
 - `subtitle_overlay.py`：`DragHandle.set_hotkey_label()` —— 隐藏按钮 tooltip 显示热键提示
 - 关键 bug 修复：`parse_hotkey` 误把小写字母 ASCII（h=104=小键盘8）当虚拟键码，
   正确应为大写 ASCII（H=0x48）；该 bug 导致注册"成功"但物理键永远不匹配
-- 验证：辅助线程消息泵隔离自检 PASS；跨进程注入 PASS；最终 SendKeys 模拟真实
-  Ctrl+Alt+H 两次，日志两次 `hotkey triggered -> toggle overlay visibility`
+- 验证：辅助线程消息泵隔离自检 PASS；跨进程注入 PASS；最终模拟真实
+  按键两次，日志两次 `hotkey triggered -> toggle overlay visibility`
+  （H 键 VK 修复验证通过；默认改 X 后，Ctrl+Alt+X 同样两次触发验证通过）
+- 本机候选热键占用实测：Z/X/C/V/D/S/F 等当时均空闲，仍按长期冲突风险选 X
+  （Z 为 QQ 经典热键）
 - 验的人：豆包（用户拍板快捷键为默认 Ctrl+Alt+H）
