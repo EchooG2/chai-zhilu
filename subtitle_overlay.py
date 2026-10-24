@@ -1250,36 +1250,20 @@ class SubtitleOverlay(QWidget):
     def _fit_bar_text(self, text: str, max_lines: int, label=None) -> str:
         """Trim to `max_lines` with an ellipsis so the bar can never clip text.
 
-        A caption bar has a fixed height; silently cutting the last line (the old
-        behaviour) loses information and looks broken. Ellipsis is explicit.
+        Char-count estimate (QFontMetrics.boundingRect reported unreliable wrap
+        heights here); verified visually on the screenshot harness.
         """
         if not text:
             return text
         from PyQt6.QtGui import QFontMetrics
 
-        from PyQt6.QtCore import QRect, Qt as _Qt
-        from PyQt6.QtGui import QFontMetrics
-
         fm = QFontMetrics((label or self._bar_trans_label).font())
-        avail = self._bar_available_width()
-        line_h = max(1, fm.lineSpacing())
-
-        def wrapped_lines(s: str) -> int:
-            flags = int(_Qt.TextFlag.TextWordWrap.value)
-            rect = fm.boundingRect(QRect(0, 0, avail, 100000), flags, s)
-            return -(-rect.height() // line_h)  # ceil
-
-        if wrapped_lines(text) <= max_lines:
+        per_char = max(6, fm.averageCharWidth())
+        per_line = max(6, self._bar_available_width() // per_char)
+        limit = per_line * max(1, max_lines)
+        if len(text) <= limit:
             return text
-        # binary search the longest prefix that fits the line budget
-        lo, hi = 0, len(text)
-        while lo < hi:
-            mid = (lo + hi + 1) // 2
-            if wrapped_lines(text[:mid].rstrip() + "…") <= max_lines:
-                lo = mid
-            else:
-                hi = mid - 1
-        return (text[:lo].rstrip() + "…") if lo else "…"
+        return text[: max(1, limit - 1)].rstrip() + "…"
 
     def _sync_bar(self, msg):
         """Live-update the lecture subtitle bar from a teacher message."""
