@@ -659,10 +659,8 @@ class DragHandle(QWidget):
     def __init__(self, parent=None):
         super().__init__(parent)
         self._mode = "full"
-        self.setFixedHeight(62)
-        self.setStyleSheet(
-            "background: rgba(60, 60, 80, 205); border-radius: 10px;"
-        )
+        self.setFixedHeight(66)
+        self.setStyleSheet(ui_theme.HEADER_QSS)
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(8, 2, 8, 2)
@@ -680,19 +678,21 @@ class DragHandle(QWidget):
         drag_layout.setContentsMargins(0, 0, 4, 0)
         drag_layout.setSpacing(6)
 
-        title = QLabel("\u2630 LiveTranslate")
-        title.setFont(QFont("Consolas", 9, QFont.Weight.Bold))
-        title.setStyleSheet("color: #aaa; background: transparent;")
+        title = QLabel("\u2630  LiveTranslate")
+        title.setFont(QFont(ui_theme.UI_FONT, 10, QFont.Weight.DemiBold))
+        title.setStyleSheet(
+            f"color: {ui_theme.ACCENT}; background: transparent;"
+        )
         drag_layout.addWidget(title)
         drag_layout.addStretch()
         row1.addWidget(drag, 1)
 
         def _btn(text, tip=None):
             b = QPushButton(text)
-            b.setFixedHeight(20)
+            b.setFixedHeight(22)
             b.setCursor(QCursor(Qt.CursorShape.PointingHandCursor))
-            b.setFont(QFont("Consolas", 8))
-            b.setStyleSheet(_BTN_CSS)
+            b.setFont(QFont(ui_theme.UI_FONT, 9))
+            b.setStyleSheet(ui_theme.BUTTON_QSS)
             if tip:
                 b.setToolTip(tip)
             return b
@@ -709,6 +709,7 @@ class DragHandle(QWidget):
         self._view_btn = _btn(t("view_bar"))
         self._view_btn.setToolTip(t("view_mode_tip"))
         self._view_btn.clicked.connect(self._toggle_view)
+        self._view_btn.setStyleSheet(ui_theme.ACCENT_BUTTON_QSS)
         row1.addWidget(self._view_btn)
 
         self._running = False

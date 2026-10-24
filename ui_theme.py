@@ -92,3 +92,62 @@ BUBBLE_RADIUS = 14
 # ── 字幕条行数上限：超出就截断加省略号，避免整条被裁掉 ──────────────────
 BAR_MAX_TRANS_LINES = 2
 BAR_MAX_ORIG_LINES = 1
+
+
+# ══════════════════════════════════════════════════════════════════════════
+# 顶部控制栏 / 按钮（原实现：8pt Consolas + 20px 高 + radius 3，像 2010 年的 UI）
+# ══════════════════════════════════════════════════════════════════════════
+UI_FONT = "Segoe UI"
+
+HEADER_QSS = (
+    "background: qlineargradient(x1:0, y1:0, x2:0, y2:1,"
+    " stop:0 rgba(32, 36, 50, 240), stop:1 rgba(18, 21, 30, 224));"
+    "border-radius: 14px;"
+)
+
+BUTTON_QSS = """
+QPushButton {
+    background: rgba(255, 255, 255, 16);
+    border: 1px solid rgba(255, 255, 255, 34);
+    border-radius: 8px;
+    color: rgba(214, 222, 238, 235);
+    font-size: 11px;
+    padding: 0 9px;
+}
+QPushButton:hover {
+    background: rgba(255, 255, 255, 30);
+    border-color: rgba(255, 255, 255, 62);
+    color: #ffffff;
+}
+QPushButton:pressed {
+    background: rgba(255, 255, 255, 8);
+}
+QPushButton:disabled {
+    color: rgba(160, 168, 184, 120);
+    border-color: rgba(255, 255, 255, 16);
+}
+"""
+
+ACCENT_BUTTON_QSS = """
+QPushButton {
+    background: rgba(124, 196, 255, 34);
+    border: 1px solid rgba(124, 196, 255, 92);
+    border-radius: 8px;
+    color: #d6ecff;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 0 9px;
+}
+QPushButton:hover {
+    background: rgba(124, 196, 255, 58);
+    border-color: rgba(124, 196, 255, 140);
+    color: #ffffff;
+}
+QPushButton:pressed {
+    background: rgba(124, 196, 255, 22);
+}
+"""
+
+# ── 字幕条像素预算 ────────────────────────────────────────────────────────
+BAR_HEIGHT_RATIO = 0.62   # 字幕条最多占用窗口高度的比例
+BAR_BOTTOM_SLACK = 4   # 给圆角/描边留一点余量
