@@ -1,0 +1,35 @@
+Чайный путь (茶译路) — система实时 субтитров и перевода лекций
+================================================================
+
+Copyright (C) 2026 <автор проекта> (модификации)
+Базируется на проекте LiveTranslate, Copyright (c) 2025 Shiro (MIT).
+
+Данный продукт включает код, производный от LiveTranslate (MIT). Исходное
+уведомление об авторских правах и текст лицензии сохранены в файле
+`LICENSE-MIT` — это обязательное требование MIT и оно не может быть снято.
+
+Распространяемая сборка (производная работа в целом) лицензируется под
+GNU General Public License v3.0 (`LICENSE`), поскольку приложение
+использует PyQt6, распространяемый под GPL-3.0 (либо по коммерческой
+лицензии Riverbank). MIT-лицензия совместима с GPLv3.
+
+Состав уведомлений
+------------------
+| Файл | Что покрывает |
+|---|---|
+| `LICENSE-MIT` | исходный код проекта-предшественника LiveTranslate (© 2025 Shiro) |
+| `LICENSE` | производная работа в целом — GNU GPL v3.0 |
+| `docs/06-licenses.md` | лицензии сторонних библиотек и моделей |
+
+Прочие зависимости (faster-whisper, CTranslate2, silero-vad, torch, openai,
+httpx, numpy и др.) распространяются под разрешительными лицензиями
+(MIT / BSD / Apache-2.0 / ISC) и совместимы с GPLv3.
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. This program is distributed in the hope that it will be useful, but
+WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or
+FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more
+details. You should have received a copy of the GNU General Public License
+along with this program. If not, see <https://www.gnu.org/licenses/>.

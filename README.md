@@ -8,7 +8,7 @@ Works with any system audio — videos, livestreams, voice chat. No player modif
 
 ![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)
 ![Windows](https://img.shields.io/badge/Platform-Windows-0078d4)
-![License](https://img.shields.io/badge/License-MIT-green)
+![License](https://img.shields.io/badge/License-GPL--3.0-blue)
 
 ## Screenshot
 
@@ -152,4 +152,6 @@ main.py                 Entry point & pipeline
 
 ## License
 
-[MIT License](LICENSE)
+Проект распространяется под **GNU GPL v3.0** ([LICENSE](LICENSE)), поскольку использует PyQt6 (GPL-3.0).
+
+Исходный проект-предшественник **LiveTranslate** (© 2025 Shiro) распространяется под MIT — текст сохранён в [LICENSE-MIT](LICENSE-MIT), подробности в [NOTICE](NOTICE) и [docs/06-licenses.md](docs/06-licenses.md).
