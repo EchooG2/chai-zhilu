@@ -67,3 +67,35 @@ def boilerplate_reason(text: str) -> str:
 
 def is_boilerplate(text: str) -> bool:
     return bool(boilerplate_reason(text))
+
+
+# ── script / language guard ────────────────────────────────────────────────
+# The mic channel is configured for Chinese, the loopback channel for Russian.
+# When audio leaks across channels (speaker output picked up by the mic), the
+# model still returns *something*, often in the wrong script:
+#     "MING PAO CANADA MING PAO TORONTO", "Субтитры Ming Pao Canada"
+# A script check is a cheap, high-precision way to drop those.
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+_CYR_RE = re.compile(r"[\u0400-\u04ff]")
+_LAT_RE = re.compile(r"[A-Za-z]")
+
+
+def script_mismatch_reason(text: str, expected: str) -> str:
+    """Return a reason if `text` is not in the script expected for the channel."""
+    t = text or ""
+    letters = sum(1 for c in t if c.isalpha())
+    if letters < 2:
+        return ""
+    if expected == "zh":
+        if _CJK_RE.search(t):
+            return ""
+        if _CYR_RE.search(t):
+            return "expected Chinese, got Cyrillic"
+        if _LAT_RE.search(t):
+            return "expected Chinese, got Latin"
+    elif expected == "ru":
+        if _CYR_RE.search(t):
+            return ""
+        if _CJK_RE.search(t):
+            return "expected Russian, got Chinese"
+    return ""

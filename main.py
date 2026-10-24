@@ -1499,6 +1499,15 @@ class LiveTranslateApp:
             )
             return
 
+        # Script guard: the mic channel must produce Chinese, the loopback Russian.
+        _expected = "zh" if source == "me" else "ru"
+        _script = asr_filter.script_mismatch_reason(original_text, _expected)
+        if _script:
+            log.info(
+                f"ASR script guard ({_script}), dropping: {original_text[:60]}"
+            )
+            return
+
         # Drop silence/noise hallucinations (long number lists, no-speech junk)
         _hall = self._is_hallucination(original_text, result)
         if _hall:
