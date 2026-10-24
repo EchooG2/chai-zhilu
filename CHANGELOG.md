@@ -117,13 +117,16 @@ GPL-3.0 для производной работы в целом» допуст�
 
 ## v1.4 — 全局热键隐藏/显示悬浮窗（2026-10-24，豆包）
 
-- 新增 `hotkey.py`：Windows `RegisterHotKey` 全局热键（无第三方依赖），
-  `GlobalHotkey`（QAbstractNativeEventFilter）捕获 `WM_HOTKEY` 发射 `activated`
-- `main.py`：默认组合 `Ctrl+Alt+H` 切换悬浮窗隐藏/显示（复用托盘 `on_toggle_overlay`），
-  可在 `user_settings.json` 配 `"hotkey_hide": "ctrl+shift+h"` 自定义；
-  注册失败仅告警不阻塞启动
+- 新增 `hotkey.py`：Windows `RegisterHotKey` 全局热键（无第三方依赖）。
+  独立 daemon 线程内注册并跑 `PeekMessage` 消息泵（实测 Qt 的
+  `QAbstractNativeEventFilter` 不转发无窗口的线程消息，故不用 Qt 事件过滤器），
+  命中后从辅助线程发射 `activated` 信号，Qt 自动排队回主线程执行 UI 切换
+- `main.py`：默认组合 `Ctrl+Alt+H` 切换悬浮窗隐藏/显示（复用托盘 `on_toggle_overlay`）；
+  配置从 `config.yaml` 顶层 `hotkey_hide` 读取（user_settings.json 会被面板重写覆盖，
+  故稳定配置放在 config.yaml）；注册失败仅告警不阻塞启动
 - `subtitle_overlay.py`：`DragHandle.set_hotkey_label()` —— 隐藏按钮 tooltip 显示热键提示
-- 验证：一次性自检 PASS（RegisterHotKey 成功 + keybd_event 模拟 Ctrl+Alt+H →
-  WM_HOTKEY(wParam=0x1a2b) 到达）；重启后日志 `Global hotkey registered: Ctrl+Alt+H`，
-  Pipeline started 无 Traceback
+- 关键 bug 修复：`parse_hotkey` 误把小写字母 ASCII（h=104=小键盘8）当虚拟键码，
+  正确应为大写 ASCII（H=0x48）；该 bug 导致注册"成功"但物理键永远不匹配
+- 验证：辅助线程消息泵隔离自检 PASS；跨进程注入 PASS；最终 SendKeys 模拟真实
+  Ctrl+Alt+H 两次，日志两次 `hotkey triggered -> toggle overlay visibility`
 - 验的人：豆包（用户拍板快捷键为默认 Ctrl+Alt+H）

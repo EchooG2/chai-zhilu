@@ -2530,11 +2530,23 @@ def main():
     overlay.hide_requested.connect(on_toggle_overlay)
     overlay.quit_requested.connect(on_quit)
 
-    # Global hotkey: toggles overlay hide/show (default Ctrl+Alt+H;
-    # configurable via "hotkey_hide": "ctrl+shift+h" in user_settings.json)
-    _hotkey_combo = str(
-        panel.get_settings().get("hotkey_hide", "ctrl+alt+h") or "ctrl+alt+h"
-    )
+    # Global hotkey: toggles overlay hide/show (default Ctrl+Alt+H).
+    # Preferred config: top-level "hotkey_hide" in config.yaml (stable, the
+    # panel never rewrites it). Falls back to user_settings.json, then default.
+    _hotkey_combo = "ctrl+alt+h"
+    try:
+        _hk_cfg = (config or {}).get("hotkey_hide")
+        if not _hk_cfg:
+            import json as _json
+            _hk_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                                    "user_settings.json")
+            if os.path.exists(_hk_path):
+                with open(_hk_path, "r", encoding="utf-8") as _hf:
+                    _hk_cfg = (_json.load(_hf) or {}).get("hotkey_hide")
+        if _hk_cfg:
+            _hotkey_combo = str(_hk_cfg)
+    except Exception as _he:
+        log.warning(f"Read hotkey_hide setting failed, using default: {_he}")
     _hotkey = GlobalHotkey(_hotkey_combo)
     if _hotkey.register(app):
         _hotkey.activated.connect(on_toggle_overlay)
