@@ -1247,7 +1247,7 @@ class SubtitleOverlay(QWidget):
         max_w = max(320, int(self.width() * ui_theme.MAX_BAR_WIDTH_RATIO))
         return max(160, max_w - 2 * ui_theme.PAD_H)
 
-    def _fit_bar_text(self, text: str, max_lines: int) -> str:
+    def _fit_bar_text(self, text: str, max_lines: int, label=None) -> str:
         """Trim to `max_lines` with an ellipsis so the bar can never clip text.
 
         A caption bar has a fixed height; silently cutting the last line (the old
@@ -1260,7 +1260,7 @@ class SubtitleOverlay(QWidget):
         from PyQt6.QtCore import QRect, Qt as _Qt
         from PyQt6.QtGui import QFontMetrics
 
-        fm = QFontMetrics(self._bar_trans_label.font())
+        fm = QFontMetrics((label or self._bar_trans_label).font())
         avail = self._bar_available_width()
         line_h = max(1, fm.lineSpacing())
 
@@ -1295,7 +1295,11 @@ class SubtitleOverlay(QWidget):
             )
             self._bar_orig_label.setText(
                 _escape(
-                    self._fit_bar_text(msg._original, ui_theme.BAR_MAX_ORIG_LINES)
+                    self._fit_bar_text(
+                        msg._original,
+                        ui_theme.BAR_MAX_ORIG_LINES,
+                        label=self._bar_orig_label,
+                    )
                 )
             )
         else:
