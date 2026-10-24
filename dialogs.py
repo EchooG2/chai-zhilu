@@ -30,6 +30,7 @@ from PyQt6.QtWidgets import (
 )
 
 from model_manager import download_asr, download_silero
+import ui_theme
 from i18n import t, get_lang
 
 log = logging.getLogger("LiveTranslate.Dialogs")
@@ -127,6 +128,7 @@ class _ModelLoadDialog(QDialog):
     def __init__(self, message, parent=None):
         super().__init__(parent)
         self.setWindowTitle("Чайный путь（茶译路）")
+        self.setStyleSheet(ui_theme.PANEL_QSS)
         self.setMinimumWidth(500)
         self.setMinimumHeight(300)
         self.setModal(True)
@@ -174,6 +176,7 @@ class SetupWizardDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setWindowTitle(t("window_setup"))
+        self.setStyleSheet(ui_theme.PANEL_QSS)
         self.setMinimumWidth(520)
         self.setMinimumHeight(400)
         self.setWindowFlags(
@@ -366,6 +369,7 @@ class ModelDownloadDialog(QDialog):
     def __init__(self, missing_models, hub="ms", proxy="system", parent=None):
         super().__init__(parent)
         self.setWindowTitle(t("window_download"))
+        self.setStyleSheet(ui_theme.PANEL_QSS)
         self.setMinimumWidth(520)
         self.setMinimumHeight(300)
         self.setWindowFlags(
@@ -476,6 +480,7 @@ class ModelEditDialog(QDialog):
 
     def __init__(self, parent=None, model_data=None):
         super().__init__(parent)
+        self.setStyleSheet(ui_theme.PANEL_QSS)
         self.setWindowTitle(
             t("dialog_edit_model") if model_data else t("dialog_add_model")
         )

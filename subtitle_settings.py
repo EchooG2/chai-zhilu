@@ -29,6 +29,7 @@ from PyQt6.QtWidgets import (
 )
 
 from dialogs import available_screen_height, make_scroll_area
+import ui_theme
 from i18n import t, LANGUAGES
 from subtitle_window import DEFAULT_SUBTITLE_WIN_SETTINGS
 
@@ -122,6 +123,7 @@ class LineEditDialog(QDialog):
         self._cfg = dict(cfg)
         self._color_controls = []
         self.setWindowTitle(t("subwin_edit_line"))
+        self.setStyleSheet(ui_theme.PANEL_QSS)
         self.setMinimumWidth(400)
         self._build_ui()
 
@@ -645,6 +647,7 @@ class SubtitleSettingsDialog(QDialog):
         self._widget.settings_changed.connect(self.settings_changed.emit)
         layout.addWidget(make_scroll_area(self._widget))
         self.setWindowTitle(t("subwin_settings"))
+        self.setStyleSheet(ui_theme.PANEL_QSS)
         self.setMinimumSize(520, 400)
         self.resize(560, min(640, available_screen_height(self)))
 
