@@ -114,3 +114,16 @@ MIT о сохранении уведомления об авторских пр�
 GPL-3.0 для производной работы в целом» допустимо при сохранении обоих уведомлений.
 
 - 验的人：harness
+
+## v1.4 — 全局热键隐藏/显示悬浮窗（2026-10-24，豆包）
+
+- 新增 `hotkey.py`：Windows `RegisterHotKey` 全局热键（无第三方依赖），
+  `GlobalHotkey`（QAbstractNativeEventFilter）捕获 `WM_HOTKEY` 发射 `activated`
+- `main.py`：默认组合 `Ctrl+Alt+H` 切换悬浮窗隐藏/显示（复用托盘 `on_toggle_overlay`），
+  可在 `user_settings.json` 配 `"hotkey_hide": "ctrl+shift+h"` 自定义；
+  注册失败仅告警不阻塞启动
+- `subtitle_overlay.py`：`DragHandle.set_hotkey_label()` —— 隐藏按钮 tooltip 显示热键提示
+- 验证：一次性自检 PASS（RegisterHotKey 成功 + keybd_event 模拟 Ctrl+Alt+H →
+  WM_HOTKEY(wParam=0x1a2b) 到达）；重启后日志 `Global hotkey registered: Ctrl+Alt+H`，
+  Pipeline started 无 Traceback
+- 验的人：豆包（用户拍板快捷键为默认 Ctrl+Alt+H）

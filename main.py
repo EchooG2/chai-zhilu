@@ -63,6 +63,7 @@ from PyQt6.QtCore import QTimer, Qt
 from subtitle_overlay import SubtitleOverlay
 from subtitle_window import SubtitleWindow
 from log_window import LogWindow
+from hotkey import GlobalHotkey, format_hotkey
 from control_panel import (
     ControlPanel,
     SETTINGS_FILE,
@@ -2528,6 +2529,19 @@ def main():
     overlay.stop_requested.connect(on_pause)
     overlay.hide_requested.connect(on_toggle_overlay)
     overlay.quit_requested.connect(on_quit)
+
+    # Global hotkey: toggles overlay hide/show (default Ctrl+Alt+H;
+    # configurable via "hotkey_hide": "ctrl+shift+h" in user_settings.json)
+    _hotkey_combo = str(
+        panel.get_settings().get("hotkey_hide", "ctrl+alt+h") or "ctrl+alt+h"
+    )
+    _hotkey = GlobalHotkey(_hotkey_combo)
+    if _hotkey.register(app):
+        _hotkey.activated.connect(on_toggle_overlay)
+        overlay.set_hotkey_label(format_hotkey(_hotkey_combo))
+    else:
+        overlay.set_hotkey_label("")
+        log.warning(f"Global hotkey not registered: {_hotkey_combo}")
 
     tray.setContextMenu(menu)
     tray.show()

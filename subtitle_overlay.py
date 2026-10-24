@@ -716,6 +716,8 @@ class DragHandle(QWidget):
         hide_btn = _btn(t("hide"))
         hide_btn.clicked.connect(self.hide_clicked.emit)
         row1.addWidget(hide_btn)
+        self._hide_btn = hide_btn
+        self._hotkey_label = ""
 
         self._subtitle_btn = _btn(t("subtitle"))
         self._subtitle_btn.clicked.connect(self.subtitle_clicked.emit)
@@ -926,6 +928,14 @@ class DragHandle(QWidget):
         new_mode = "compact" if self._mode == "full" else "full"
         self._apply_mode(new_mode)
         self.mode_changed.emit(new_mode)
+
+    def set_hotkey_label(self, label: str):
+        """Show the global hide hotkey in the hide button tooltip."""
+        self._hotkey_label = label or ""
+        if hasattr(self, "_hide_btn"):
+            self._hide_btn.setToolTip(
+                f"{t('hide')}  ({self._hotkey_label})" if self._hotkey_label else t("hide")
+            )
 
     def _toggle_view(self):
         # Current view label shows the *target* mode; flip it.
@@ -1158,6 +1168,9 @@ class SubtitleOverlay(QWidget):
 
     def set_running(self, running: bool):
         self._handle.set_running(running)
+
+    def set_hotkey_label(self, label: str):
+        self._handle.set_hotkey_label(label)
 
     def _set_topmost(self, enabled: bool):
         flags = self.windowFlags()
