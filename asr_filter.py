@@ -1,46 +1,54 @@
 """Whisper boilerplate-hallucination filter (pure, unit-tested).
 
-Why this exists: Whisper's Russian models memorised the credits/outro of its
-training data, so on silence, music, or leaked speaker audio they emit stock
-phrases that nobody said:
+Why: Whisper's models memorised subtitle credits and outro lines from training
+data, so on silence, noise floor, music or leaked speaker audio they emit stock
+phrases nobody said. Observed in this app on BOTH channels:
 
-    Спасибо за просмотр
-    Продолжение следует...
-    Редактор субтитров А.Семкин Корректор А.Егорова
-    Не скупитесь на лайки, репосты и донаты в поддержку «Минцзин» и «Дяньдянь»
+    teacher (ru):  Спасибо за просмотр · Продолжение следует... ·
+                   Редактор субтитров А.Семкин Корректор А.Егорова ·
+                   Не скупитесь на лайки, репосты и донаты … «Минцзин» и «Дяньдянь»
+    me (zh):       感谢观看 · 谢谢观看 · 感谢收看 ·
+                   感谢观看 欢迎订阅 转发 打赏支持明镜与点点栏目
 
-The previous filter deliberately ignored them ("teachers really say thanks"), but
-that assumption fails for video lectures, so we add a *high-precision* blocklist:
-only patterns that essentially never occur in real speech.
+Note the same hallucination exists in both languages — that is why the Russian-only
+blocklist let the Chinese originals through and they reappeared translated.
 
-Deliberately NOT blocked: «спасибо за внимание», «до свидания» — real speakers do
-say these at the end of a class.
+Deliberately NOT blocked: «спасибо за внимание», «感谢大家的提问», 数据包转发 —
+ordinary lecture phrases. Chinese patterns therefore require *pitch context*
+(e.g. 点赞 together with 转发/订阅/打赏), never a bare word.
 """
 
 from __future__ import annotations
 
 import re
 
-# Each entry: (compiled regex over casefolded text, short reason).
 _PATTERNS: list[tuple[re.Pattern, str]] = [
-    (re.compile(r"продолжение\s+следует"), "continuation stub (silence)"),
-    (re.compile(r"редактор\s+субтитров"), "subtitle-editor credits"),
-    (re.compile(r"корректор\s+[а-яё]"), "subtitle-editor credits"),
-    (re.compile(r"спасибо\s+за\s+просмотр"), "outro phrase (viewing)"),
-    (re.compile(r"не\s+ск[уи]питесь"), "donation pitch"),
-    (re.compile(r"ставьте\s+лайк|поставьте\s+лайк"), "like pitch"),
-    (re.compile(r"подписывайтесь|подпишитесь"), "subscribe pitch"),
-    (re.compile(r"делитесь"), "share pitch"),
-    (re.compile(r"поддерживайте\s+(канал|программ|рубл)"), "support pitch"),
-    (re.compile(r"минцзин|дяньдянь"), "channel names (hallucinated)"),
-    (re.compile(r"до\s+встречи\s+в\s+следующем"), "outro phrase"),
-    (re.compile(r"печатайте\s+субтитры"), "subtitle credits"),
-    (re.compile(r"субтитры\s+(создавал|делал)"), "subtitle credits"),
+    # ── Russian ────────────────────────────────────────────────────────────
+    (re.compile(r"продолжение\s+следует"), "continuation stub (ru)"),
+    (re.compile(r"редактор\s+субтитров"), "subtitle credits (ru)"),
+    (re.compile(r"корректор\s+[а-яё]"), "subtitle credits (ru)"),
+    (re.compile(r"спасибо\s+за\s+просмотр"), "outro phrase (ru)"),
+    (re.compile(r"не\s+ск[уи]питесь"), "donation pitch (ru)"),
+    (re.compile(r"ставьте\s+лайк|поставьте\s+лайк"), "like pitch (ru)"),
+    (re.compile(r"подписывайтесь|подпишитесь"), "subscribe pitch (ru)"),
+    (re.compile(r"поддерживайте\s+(канал|программ|рубл)"), "support pitch (ru)"),
+    (re.compile(r"минцзин|дяньдянь"), "channel names (ru)"),
+    (re.compile(r"до\s+встречи\s+в\s+следующем"), "outro phrase (ru)"),
+    (re.compile(r"печатайте\s+субтитры|субтитры\s+(создавал|делал)"), "subtitle credits (ru)"),
+
+    # ── Chinese (the mic channel's language) ──────────────────────────────
+    (re.compile(r"感谢(观看|收看)"), "outro phrase (zh)"),
+    (re.compile(r"谢谢(观看|收看)"), "outro phrase (zh)"),
+    (re.compile(r"欢迎订阅|请订阅|订阅频道|关注频道|订阅我们"), "subscribe pitch (zh)"),
+    (re.compile(r"点赞.{0,8}(转发|订阅|打赏)|(转发|订阅|关注).{0,8}点赞"), "engagement pitch (zh)"),
+    (re.compile(r"打赏"), "donation pitch (zh)"),
+    (re.compile(r"明镜|点点栏目|栏目支持"), "channel names (zh)"),
+    (re.compile(r"字幕由.{0,12}提供|字幕制作|提供字幕|字幕翻译"), "subtitle credits (zh)"),
+    (re.compile(r"不吝点赞|请大家点赞|一键三连"), "like pitch (zh)"),
 ]
 
-# Texts longer than this are treated as real speech even if they contain a
-# blocked phrase (“спасибо за просмотр” inside a genuine sentence is unlikely,
-# but a 200-character lecture sentence must never be dropped by accident).
+# Only short texts are eligible: a 200-character lecture sentence must never be
+# dropped just because it happens to contain a blocked word.
 MAX_BLOCKED_LEN = 160
 
 

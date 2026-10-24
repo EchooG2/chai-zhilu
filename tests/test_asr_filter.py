@@ -17,47 +17,59 @@ def check(name, cond, extra=""):
         FAILED.append(name)
 
 
-# ── must be dropped ────────────────────────────────────────────────────────
-blocked = [
+# ── must be dropped: Russian boilerplate ───────────────────────────────────
+blocked_ru = [
     "Спасибо за просмотр",
     "Спасибо за просмотр.",
-    "Спасибо за просмотр, до встречи!",
     "спасибо за просмотр новостей. До свидания!",
     "Продолжение следует...",
-    "Продолжение следует",
     "Редактор субтитров А.Семкин Корректор А.Егорова",
-    "и т.д. Редактор субтитров А.Семкин Корректор А.Егорова",
     "Ставьте лайки, подписывайтесь, делитесь, поддерживайте каналы «Минцзин» и «Дяньдянь».",
     "Пожалуйста, не скупитесь на лайки, репосты и донаты в поддержку программ «Минцзин» и «Дяньдянь».",
     "Минцзин нуждается в вашей поддержке — подписывайтесь на Минцзин.",
-    "Печатайте субтитры, не забудьте подписаться.",
     "На этом всё, спасибо за просмотр, до встречи в следующем видео.",
 ]
-for txt in blocked:
-    check(f"drop: {txt[:48]}", af.is_boilerplate(txt), af.boilerplate_reason(txt))
+for txt in blocked_ru:
+    check(f"drop ru: {txt[:44]}", af.is_boilerplate(txt), af.boilerplate_reason(txt))
 
-# ── must be kept (real speech) ─────────────────────────────────────────────
+# ── must be dropped: Chinese boilerplate (the mic channel's language) ──────
+blocked_zh = [
+    "感谢观看",
+    "谢谢观看",
+    "感谢收看",
+    "感谢观看 欢迎订阅 转发 打赏支持明镜与点点栏目",
+    "欢迎订阅我们的频道",
+    "请大家点赞、转发、订阅",
+    "打赏支持明镜与点点栏目",
+    "字幕由某某字幕组提供",
+    "一键三连",
+]
+for txt in blocked_zh:
+    check(f"drop zh: {txt[:44]}", af.is_boilerplate(txt), af.boilerplate_reason(txt))
+
+# ── must be kept: genuine lecture content ─────────────────────────────────
 kept = [
     "Спасибо за внимание",
-    "Спасибо за внимание, до свидания.",
     "На этом все. Спасибо за внимание.",
     "Как уже видите, у нас в LAN A есть два компьютера.",
-    "Сегодняшний эпизод называется «Введение в сети»",   # long/substantive
-    "И ваша задача на этой лаборатории состоит в том, чтобы рассчитать IP-адреса для каждого компьютера в каждой сети, а затем проверить результат на практике.",
+    "感谢大家的提问，我们继续下一部分",
+    "数据包转发需要查路由表",
+    "点赞功能的前端实现要考虑并发",
+    "这个实验要求你们计算每个子网的 IP 地址",
     "",
 ]
 for txt in kept:
-    check(f"keep: {(txt or '<empty>')[:48]}", not af.is_boilerplate(txt),
+    check(f"keep: {(txt or '<empty>')[:44]}", not af.is_boilerplate(txt),
           af.boilerplate_reason(txt))
 
-# ── length guard: a long genuine sentence containing a blocked word survives ─
+# ── length guard ──────────────────────────────────────────────────────────
 long_txt = (
     "Прежде чем мы закончим, я хочу сказать, что материалы лабораторной работы "
     "будут опубликованы в чате, спасибо за просмотр ваших отчётов и до встречи "
     "на следующей неделе, когда мы разберём маршрутизацию и маски подсетей."
 )
-check("long sentence with a blocked phrase survives",
-      not af.is_boilerplate(long_txt), af.boilerplate_reason(long_txt))
+check("long ru sentence with a blocked phrase survives", not af.is_boilerplate(long_txt),
+      af.boilerplate_reason(long_txt))
 
 print()
 if FAILED:

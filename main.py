@@ -227,6 +227,8 @@ class LiveTranslateApp:
         # accumulate in the long-lived worker process.
         self._asr_worker_baseline_mb = None
         self._asr_recycle_delta_mb = 2048
+        # Segments quieter than this never go to Whisper (silence hallucinations).
+        self._silence_gate_rms = 0.0025
         self._target_language = config["translation"]["target_language"]
         self._translator = Translator(
             api_base=config["translation"]["api_base"],
@@ -1450,6 +1452,20 @@ class LiveTranslateApp:
         """Run ASR + translation on a speech segment. Called from ASR thread and stop()."""
         seg_len = len(speech_segment) / 16000
         log.info(f"Speech segment ({source}): {seg_len:.1f}s")
+
+        # Hard silence gate. Whisper hallucinates whole sentences ("Спасибо за
+        # просмотр", "感谢观看 … 打赏支持明镜与点点栏目") on digital silence and on
+        # a low noise floor, so a near-silent segment must never reach the model.
+        try:
+            _rms = float(np.sqrt(np.mean(np.square(speech_segment))))
+        except Exception:
+            _rms = None
+        if _rms is not None and _rms < self._silence_gate_rms:
+            log.debug(
+                f"Silence gate: {source} segment RMS={_rms:.5f} < "
+                f"{self._silence_gate_rms}, skipping ASR"
+            )
+            return
 
         # Switch ASR language per audio source before transcribe:
         # teacher (loopback) expects Russian, me (mic) expects Chinese.
