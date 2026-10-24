@@ -4,12 +4,14 @@ Real-time audio translation using WASAPI loopback + faster-whisper + LLM.
 """
 
 import os
+import re
 import sys
 import signal
 import logging
 import threading
 import queue
 import gc
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 import yaml
 import time
@@ -1372,6 +1374,49 @@ class LiveTranslateApp:
         self._paused = False
         log.info("Pipeline resumed")
 
+    # large-v3 emits long number lists on silence/noise ("2,3,4,...,61,62").
+    _HALL_NUM_RE = re.compile(r"\d+")
+    _HALL_WORD_RE = re.compile(r"\w+", flags=re.UNICODE)
+
+    def _is_hallucination(self, text: str, result):
+        """Return a reason string if ASR text is near-certain silence/noise
+        hallucination (to drop), else "" (keep).
+
+        Deliberately conservative: it only catches number soups and segments the
+        model itself flags as no-speech. Ordinary lecture phrases such as
+        'спасибо за просмотр/внимание' are NEVER filtered (teachers really say them).
+        """
+        t = (text or "").strip()
+        if not t:
+            return "empty"
+        letters = sum(1 for c in t if c.isalpha())
+        nums = self._HALL_NUM_RE.findall(t)
+        alnum = sum(1 for c in t if c.isalnum())
+
+        # 1) Long run of numbers with almost no real letters: classic silence
+        #    hallucination ("2,3,4,5,...,61,62,63").
+        if len(nums) >= 6 and letters <= 5:
+            return f"number-list hallucination ({len(nums)} nums, {letters} letters)"
+
+        # 2) One short token (number / 1-2 char word) repeated many times.
+        toks = self._HALL_WORD_RE.findall(t)
+        if len(toks) >= 8:
+            top, cnt = Counter(toks).most_common(1)[0]
+            if cnt >= 6 and (self._HALL_NUM_RE.fullmatch(top) or len(top) <= 2):
+                return f"repeated-token hallucination ('{top}' x{cnt})"
+
+        # 3) Model confident nobody spoke AND the text is only a tiny fragment.
+        #    no_speech_prob is unreliable on large-v3 (it spikes on real speech),
+        #    so require it to be very high AND the text to be extremely short.
+        if result is not None:
+            nsp = float(result.get("no_speech_prob") or 0.0)
+            if nsp >= 0.9 and alnum <= 8:
+                return f"no_speech_prob={nsp:.2f} with tiny text"
+            cr = float(result.get("compression_ratio") or 0.0)
+            if cr >= 2.6 and len(nums) >= 4 and letters <= 5:
+                return f"compression_ratio={cr:.2f} number soup"
+        return ""
+
     def _resolve_speaker(self, source: str, source_lang: str, text: str):
         """Decide who is speaking from audio source + recognized language.
         Returns final speaker ('teacher'/'me') or None to discard the segment."""
@@ -1429,6 +1474,14 @@ class LiveTranslateApp:
         if seg_len >= 2.0 and alnum_chars <= 3:
             log.debug(
                 f"Noise filter: {seg_len:.1f}s segment produced only '{original_text}', skipping"
+            )
+            return
+
+        # Drop silence/noise hallucinations (long number lists, no-speech junk)
+        _hall = self._is_hallucination(original_text, result)
+        if _hall:
+            log.info(
+                f"ASR hallucination filter ({_hall}), dropping: {original_text[:80]}"
             )
             return
 
@@ -1695,6 +1748,13 @@ class LiveTranslateApp:
         """Output a text result (from interim or final) — similar to _process_segment but skips ASR."""
         original_text = text.strip()
         if not original_text or not any(c.isalnum() for c in original_text):
+            return
+
+        _hall = self._is_hallucination(original_text, None)
+        if _hall:
+            log.info(
+                f"ASR hallucination filter ({_hall}), dropping interim: {original_text[:80]}"
+            )
             return
 
         speaker = self._resolve_speaker(source, source_lang, original_text)

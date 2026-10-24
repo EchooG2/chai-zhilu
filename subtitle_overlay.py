@@ -211,6 +211,14 @@ class ChatMessage(QFrame):
 
     _current_style = DEFAULT_STYLE
     _compact_mode = False
+    # Responsive font sizes (pt), driven by the overlay window width.
+    _zoom_trans_pt = ui_theme.CHAT_TRANS_PT
+    _zoom_meta_pt = ui_theme.CHAT_META_PT
+
+    @classmethod
+    def set_zoom(cls, trans_pt: int, meta_pt: int):
+        cls._zoom_trans_pt = int(trans_pt)
+        cls._zoom_meta_pt = int(meta_pt)
 
     def __init__(
         self,
@@ -241,7 +249,7 @@ class ChatMessage(QFrame):
         s = self._current_style
         self._header_label = QLabel(self._build_header_html(s))
         self._header_label.setFont(
-            QFont(s["original_font_family"], s["original_font_size"])
+            QFont(s["original_font_family"], self._zoom_meta_pt)
         )
         self._header_label.setTextFormat(Qt.TextFormat.RichText)
         self._header_label.setWordWrap(True)
@@ -252,7 +260,7 @@ class ChatMessage(QFrame):
             f'<span style="color:#999; font-style:italic;">{t("translating")}</span>'
         )
         self._trans_label.setFont(
-            QFont(s["translation_font_family"], s["translation_font_size"])
+            QFont(s["translation_font_family"], self._zoom_trans_pt)
         )
         self._trans_label.setTextFormat(Qt.TextFormat.RichText)
         self._trans_label.setWordWrap(True)
@@ -273,15 +281,16 @@ class ChatMessage(QFrame):
 
     def _build_header_html(self, s):
         chip = self._speaker_chip()
+        meta = self._zoom_meta_pt
         if self._compact_mode:
             return (
                 f'{chip} '
                 f'<span style="color:{s["original_color"]};">{_escape(self._original)}</span>'
             )
         return (
-            f'<span style="color:{s["timestamp_color"]}; font-size:8pt;">{_escape(self._timestamp)}</span> '
+            f'<span style="color:{s["timestamp_color"]}; font-size:{max(7, meta - 3)}pt;">{_escape(self._timestamp)}</span> '
             f'{chip} '
-            f'<span style="color:{s["original_color"]}; font-size:12pt;">{_escape(self._original)}</span>'
+            f'<span style="color:{s["original_color"]}; font-size:{meta}pt;">{_escape(self._original)}</span>'
         )
 
     def _apply_bubble_style(self):
@@ -315,8 +324,9 @@ class ChatMessage(QFrame):
             return
         self._pending_streaming = None
         s = self._current_style
+        pt = self._zoom_meta_pt if self._compact_mode else self._zoom_trans_pt
         self._trans_label.setText(
-            f'<span style="color:{s["translation_color"]};">&gt; {_escape(text)}</span>'
+            f'<span style="color:{s["translation_color"]}; font-size:{pt}pt;">&gt; {_escape(text)}</span>'
         )
 
     def set_translation(self, translated: str, translate_ms: float):
@@ -330,35 +340,49 @@ class ChatMessage(QFrame):
         if translated:
             if self._compact_mode:
                 self._trans_label.setText(
-                    f'<span style="color:{s["translation_color"]};">&gt; {_escape(translated)}</span>'
+                    f'<span style="color:{s["translation_color"]}; font-size:{self._zoom_meta_pt}pt;">&gt; {_escape(translated)}</span>'
                 )
             else:
                 self._trans_label.setText(
-                    f'<span style="color:{s["translation_color"]}; font-weight:bold; font-size:{s["translation_font_size"] + 2}pt;">{_escape(translated)}</span>'
+                    f'<span style="color:{s["translation_color"]}; font-weight:bold; font-size:{self._zoom_trans_pt}pt;">{_escape(translated)}</span>'
                 )
         else:
             self._trans_label.setText(
-                f'<span style="color:#aaa; font-style:italic;">&gt; {t("same_language")}</span>'
+                f'<span style="color:#aaa; font-style:italic; font-size:{self._zoom_meta_pt}pt;">&gt; {t("same_language")}</span>'
             )
 
     def apply_style(self, s: dict):
         self._header_label.setText(self._build_header_html(s))
         self._header_label.setFont(
-            QFont(s["original_font_family"], ui_theme.CHAT_META_PT)
+            QFont(s["original_font_family"], self._zoom_meta_pt)
         )
         self._trans_label.setFont(
-            QFont(s["translation_font_family"], ui_theme.CHAT_TRANS_PT)
+            QFont(s["translation_font_family"], self._zoom_trans_pt)
         )
         if self._translated:
             if self._compact_mode:
                 self._trans_label.setText(
-                    f'<span style="color:{s["translation_color"]};">&gt; {_escape(self._translated)}</span>'
+                    f'<span style="color:{s["translation_color"]}; font-size:{self._zoom_meta_pt}pt;">&gt; {_escape(self._translated)}</span>'
                 )
             else:
                 self._trans_label.setText(
-                    f'<span style="color:{s["translation_color"]}; font-weight:600; font-size:{ui_theme.CHAT_TRANS_PT}pt;">{_escape(self._translated)}</span>'
+                    f'<span style="color:{s["translation_color"]}; font-weight:600; font-size:{self._zoom_trans_pt}pt;">{_escape(self._translated)}</span>'
                 )
         self._apply_bubble_style()
+
+    def apply_zoom(self):
+        """Re-render fonts after the overlay window was resized."""
+        s = self._current_style
+        self._header_label.setText(self._build_header_html(s))
+        self._header_label.setFont(
+            QFont(s["original_font_family"], self._zoom_meta_pt)
+        )
+        self._trans_label.setFont(
+            QFont(s["translation_font_family"], self._zoom_trans_pt)
+        )
+        if self._translated:
+            self.set_translation(self._translated, self._translate_ms)
+        self.updateGeometry()
 
     def contextMenuEvent(self, event):
         menu = QMenu(self)
@@ -1010,6 +1034,13 @@ class SubtitleOverlay(QWidget):
         self._pos_save_timer.setInterval(500)
         self._pos_save_timer.timeout.connect(lambda: self.position_changed.emit())
         self._last_saved_geo = None
+        # Responsive chat font scaling: re-render bubbles shortly after a resize.
+        self._chat_zoom = ui_theme.chat_pts(620)
+        ChatMessage.set_zoom(*self._chat_zoom)
+        self._chat_zoom_timer = QTimer(self)
+        self._chat_zoom_timer.setSingleShot(True)
+        self._chat_zoom_timer.setInterval(120)
+        self._chat_zoom_timer.timeout.connect(self._apply_chat_zoom)
         self._setup_ui()
         self._setup_idle_fade()
 
@@ -1164,7 +1195,20 @@ class SubtitleOverlay(QWidget):
     def resizeEvent(self, event):
         super().resizeEvent(event)
         self._relayout_bar_width()
+        # Debounce bubble font rescaling while dragging a window edge.
+        if getattr(self, "_view_mode", "chat") == "chat":
+            self._chat_zoom_timer.start()
         self._schedule_pos_save()
+
+    def _apply_chat_zoom(self):
+        """Resize bubble fonts to the current window width (chat mode)."""
+        trans, meta = ui_theme.chat_pts(self.width())
+        if (trans, meta) == self._chat_zoom:
+            return
+        self._chat_zoom = (trans, meta)
+        ChatMessage.set_zoom(trans, meta)
+        for msg in self._messages.values():
+            msg.apply_zoom()
 
     def set_running(self, running: bool):
         self._handle.set_running(running)

@@ -135,3 +135,52 @@ GPL-3.0 для производной работы в целом» допуст�
 - 本机候选热键占用实测：Z/X/C/V/D/S/F 等当时均空闲，仍按长期冲突风险选 X
   （Z 为 QQ 经典热键）
 - 验的人：豆包（用户拍板快捷键为默认 Ctrl+Alt+H）
+
+## v1.5 — Whisper 静音幻觉过滤 + 气泡字号自适应（2026-10-24，豆包）
+
+背景：用户截图反馈两类问题——① 没说话时整屏冒出 `2,3,4,…,61,62` 数字串；
+② 拖动气泡窗口宽度时，框内文字不随窗口缩放。
+
+- `asr_engine.py`
+  - `transcribe()`：收集每个 segment 的 `no_speech_prob` / `compression_ratio` /
+    `avg_logprob`（faster-whisper 原生字段），在返回 dict 中新增
+    `no_speech_prob`（取最大）、`compression_ratio`（取最大）、`avg_logprob`（取最小）。
+    纯新增字段，不改变任何既有行为。
+- `main.py`
+  - 新增 `_is_hallucination(text, result)`（顶部新增 `import re`、`from collections import Counter`），
+    刻意保守，只拦近乎 100% 的垃圾：
+    1. 数字 token ≥6 且字母 ≤5 → 数字列表幻觉（large-v3 静音经典产物）；
+    2. 同一短 token（数字/≤2 字符词）重复 ≥6 次（总 token ≥8）；
+    3. `no_speech_prob ≥ 0.9` 且字母数字 ≤8（该字段在 large-v3 对正常语音也偶发偏高，
+       故阈值收紧到极短文本，避免误杀）；
+    4. `compression_ratio ≥ 2.6` 且数字 ≥4 且字母 ≤5。
+  - 接入点：`_process_segment`（最终段）与 `_process_segment_text`（interim 文本路径），
+    命中即记日志并丢弃，所有最终上屏文本都会经过其中一处。
+  - **不拉黑** `спасибо за просмотр/внимание`、片尾署名、`MING PAO` 等——这些是视频
+    真实声音，且老师下课真会说"谢谢观看"，属正常语句。
+- `ui_theme.py`
+  - 新增 `chat_pts(window_width_px)`：按窗口宽度缩放气泡字号，译文 14–34pt、
+    原文/元信息按 0.62 倍跟随（9–19pt）；参考 900px=20pt。新增
+    `CHAT_TRANS_PT_MIN/MAX/REF`、`CHAT_META_RATIO` 等常量。
+- `subtitle_overlay.py`
+  - `ChatMessage`：新增类属性 `_zoom_trans_pt/_zoom_meta_pt` 与类方法 `set_zoom()`，
+    新实例 `apply_zoom()`；`__init__`/`_build_header_html`/`set_translation`/
+    `_flush_streaming`/`apply_style` 全部改用 zoom 字号，消除原"译文 +2pt 固定、
+    原文硬编码 12pt"的不一致。
+  - `SubtitleOverlay`：初始化按当前宽度设 zoom；新增 120ms 防抖 `_chat_zoom_timer`
+    与 `_apply_chat_zoom()`，`resizeEvent` 在气泡模式触发，遍历已有气泡重渲染；
+    新气泡创建时自动继承当前 zoom。
+- 验证：
+  - 幻觉过滤 15 例断言全 PASS：数字串丢弃；`Спасибо за просмотр/внимание`、
+    `На этом всё…`、`中文字幕志愿者 杨茜茜`、`MING PAO…`、`Быстрее`、
+    俄语算法句、中文课程句、短报数 `2,3,4(,5,6)` 均保留；单字 `а/да`
+    高 no_speech 丢弃；18 字母正常句即使 no_speech=0.92 也保留。
+  - 字号 Qt 离屏实测：620px→(14,9)、1200px→(27,17)、480px→(14,9) 下限、
+    1400px→(31,19)，label 实际 QFont 同步变化。
+  - 重启加载后无 Traceback，热键/ASR worker/Pipeline 正常。
+- 说话人路由核实（#13）：`_resolve_speaker` 本就以音频通道为准——loopback=老师，
+  mic=我（中文→我，俄语→老师，👤 按住强制归我）。视频中文进入绿色气泡是
+  **电脑外放被麦克风物理采到**（串音），非路由 bug；激进回声抑制会误杀打断与
+  答辩场景，故不做。建议上课戴耳机、看视频/休息时按 `Ctrl+Alt+X` 隐藏或暂停。
+- 验的人：豆包（单元断言 + 离屏 UI 链路）；真机观感待用户确认。
+

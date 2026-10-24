@@ -84,10 +84,31 @@ QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical { background: none;
 """
 
 
-# ── 聊天气泡字号（原实现用 translation_font_size+2 = 38pt，气泡大得离谱）──
+# ── 聊天气泡字号（随窗口宽度自适应；原实现固定 +2pt 不随窗口变化）──
 CHAT_TRANS_PT = 20
 CHAT_META_PT = 13
+CHAT_TRANS_PT_MIN = 14
+CHAT_TRANS_PT_MAX = 34
+CHAT_TRANS_PT_REF = 20          # 900px 参考宽度下的译文 pt
+CHAT_META_RATIO = 0.62          # 原文/元信息 = 译文的 0.62（比译文小一圈）
+CHAT_META_PT_MIN = 9
+CHAT_META_PT_MAX = 19
 BUBBLE_RADIUS = 14
+
+
+def chat_pts(window_width_px: int):
+    """Scale chat bubble fonts with window width: narrow -> 14pt, wide -> up to 34pt.
+
+    Returns (translation_pt, meta_pt). Meta (original/header) tracks the
+    translation at CHAT_META_RATIO, so the original is always a bit smaller
+    than the translation but stays readable.
+    """
+    w = max(360.0, float(window_width_px))
+    trans = int(round(CHAT_TRANS_PT_REF * (w / 900.0)))
+    trans = max(CHAT_TRANS_PT_MIN, min(CHAT_TRANS_PT_MAX, trans))
+    meta = int(round(trans * CHAT_META_RATIO))
+    meta = max(CHAT_META_PT_MIN, min(CHAT_META_PT_MAX, meta))
+    return trans, meta
 
 # ── 字幕条行数上限：超出就截断加省略号，避免整条被裁掉 ──────────────────
 BAR_MAX_TRANS_LINES = 2

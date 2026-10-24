@@ -170,8 +170,14 @@ class ASREngine:
 
         text_parts = []
         words = []
+        nsp, cr, alp = [], [], []
         for seg in segments:
             text_parts.append(seg.text.strip())
+            # faster-whisper exposes per-segment confidence/quality stats; collect
+            # them so the caller can drop silence/noise hallucinations.
+            nsp.append(float(getattr(seg, "no_speech_prob", 0.0) or 0.0))
+            cr.append(float(getattr(seg, "compression_ratio", 0.0) or 0.0))
+            alp.append(float(getattr(seg, "avg_logprob", 0.0) or 0.0))
             if word_timestamps and seg.words:
                 for w in seg.words:
                     words.append({"word": w.word, "start": w.start, "end": w.end})
@@ -186,6 +192,11 @@ class ASREngine:
             "language": detected_lang,
             "language_name": LANGUAGE_NAMES.get(detected_lang, detected_lang),
         }
+        if nsp:
+            # Most pessimistic no-speech score; compression peaks flag repetition.
+            result["no_speech_prob"] = max(nsp)
+            result["compression_ratio"] = max(cr)
+            result["avg_logprob"] = min(alp)
         if word_timestamps and words:
             result["words"] = words
         return result
