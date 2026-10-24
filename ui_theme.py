@@ -90,5 +90,5 @@ CHAT_META_PT = 13
 BUBBLE_RADIUS = 14
 
 # ── 字幕条行数上限：超出就截断加省略号，避免整条被裁掉 ──────────────────
-BAR_MAX_TRANS_LINES = 3
-BAR_MAX_ORIG_LINES = 2
+BAR_MAX_TRANS_LINES = 2
+BAR_MAX_ORIG_LINES = 1

@@ -1257,15 +1257,29 @@ class SubtitleOverlay(QWidget):
             return text
         from PyQt6.QtGui import QFontMetrics
 
+        from PyQt6.QtCore import QRect, Qt as _Qt
+        from PyQt6.QtGui import QFontMetrics
+
         fm = QFontMetrics(self._bar_trans_label.font())
-        # averageCharWidth underestimates CJK/Cyrillic width by ~25%,
-        # which let long lines wrap past the intended line budget.
-        per_char = max(6, int(fm.averageCharWidth() * 1.25))
-        per_line = max(6, self._bar_available_width() // per_char)
-        limit = per_line * max(1, max_lines)
-        if len(text) <= limit:
+        avail = self._bar_available_width()
+        line_h = max(1, fm.lineSpacing())
+
+        def wrapped_lines(s: str) -> int:
+            flags = int(_Qt.TextFlag.TextWordWrap.value)
+            rect = fm.boundingRect(QRect(0, 0, avail, 100000), flags, s)
+            return -(-rect.height() // line_h)  # ceil
+
+        if wrapped_lines(text) <= max_lines:
             return text
-        return text[: max(1, limit - 1)].rstrip() + "…"
+        # binary search the longest prefix that fits the line budget
+        lo, hi = 0, len(text)
+        while lo < hi:
+            mid = (lo + hi + 1) // 2
+            if wrapped_lines(text[:mid].rstrip() + "…") <= max_lines:
+                lo = mid
+            else:
+                hi = mid - 1
+        return (text[:lo].rstrip() + "…") if lo else "…"
 
     def _sync_bar(self, msg):
         """Live-update the lecture subtitle bar from a teacher message."""
