@@ -1,5 +1,7 @@
 import ctypes
 
+import session_stats
+import subtitle_export
 import ui_theme
 import os
 
@@ -373,6 +375,9 @@ class ChatMessage(QFrame):
         export_orig = export_menu.addAction(t("export_original"))
         export_trans = export_menu.addAction(t("export_translation"))
         export_both = export_menu.addAction(t("export_all"))
+        export_menu.addSeparator()
+        export_srt = export_menu.addAction("SRT (.srt)")
+        export_vtt = export_menu.addAction("VTT (.vtt)")
         menu.addSeparator()
         clear_list = menu.addAction(t("clear_list"))
         action = menu.exec(event.globalPos())
@@ -386,8 +391,14 @@ class ChatMessage(QFrame):
             overlay = self.window()
             if hasattr(overlay, '_on_clear'):
                 overlay._on_clear()
-        elif action in (export_orig, export_trans, export_both):
-            mode = {export_orig: "original", export_trans: "translation", export_both: "both"}[action]
+        elif action in (export_orig, export_trans, export_both, export_srt, export_vtt):
+            mode = {
+                export_orig: "original",
+                export_trans: "translation",
+                export_both: "both",
+                export_srt: "srt",
+                export_vtt: "vtt",
+            }[action]
             overlay = self.window()
             if hasattr(overlay, "export_messages"):
                 overlay.export_messages(mode, parent=self)
@@ -557,8 +568,13 @@ class MonitorBar(QWidget):
         self._refresh_stats()
 
     def _refresh_stats(self):
-        total = self._prompt_tokens + self._completion_tokens
-        tokens_str = f"{total / 1000:.1f}k" if total >= 1000 else str(total)
+        st = session_stats.SessionStats(
+            asr_count=self._asr_count,
+            translate_count=self._tl_count,
+            prompt_tokens=self._prompt_tokens,
+            completion_tokens=self._completion_tokens,
+        )
+        tokens_str = st.format_tokens()
         dev_str = ""
         if self._asr_device:
             dev_color = "#4ec9b0" if "cuda" in self._asr_device.lower() else "#dcdcaa"
@@ -985,6 +1001,7 @@ class SubtitleOverlay(QWidget):
         self._pos_save_timer.timeout.connect(lambda: self.position_changed.emit())
         self._last_saved_geo = None
         self._setup_ui()
+        self._setup_idle_fade()
 
         self.add_message_signal.connect(self._on_add_message)
         self.update_translation_signal.connect(self._on_update_translation)
@@ -1332,6 +1349,7 @@ class SubtitleOverlay(QWidget):
             msg_id, timestamp, original, source_lang, asr_ms, speaker=speaker
         )
         self._messages[msg_id] = msg
+        self._kick_idle()
 
         # Speaker alignment: teacher left, me right
         row = QHBoxLayout()
@@ -1404,6 +1422,30 @@ class SubtitleOverlay(QWidget):
             QFont(s["original_font_family"], ui_theme.bar_original_pt())
         )
 
+    def _setup_idle_fade(self):
+        """Dim the overlay when no new subtitle arrives, restore on activity."""
+        self._base_opacity = 0.92
+        self._idle_seconds = 20
+        self._idle_timer = QTimer(self)
+        self._idle_timer.setSingleShot(True)
+        self._idle_timer.timeout.connect(self._dim_when_idle)
+        self._kick_idle()
+
+    def _kick_idle(self):
+        """Called on every new subtitle: restore opacity and restart the timer."""
+        if not hasattr(self, "_idle_timer"):
+            return
+        self.setWindowOpacity(getattr(self, "_base_opacity", 0.92))
+        self._idle_timer.start(int(getattr(self, "_idle_seconds", 20) * 1000))
+
+    def _dim_when_idle(self):
+        base = getattr(self, "_base_opacity", 0.92)
+        self.setWindowOpacity(min(base, 0.22))
+
+    def enterEvent(self, event):
+        self._kick_idle()
+        super().enterEvent(event)
+
     def _relayout_bar_width(self):
         """Keep the lecture bar from stretching edge to edge."""
         if not hasattr(self, "_subtitle_bar"):
@@ -1430,8 +1472,9 @@ class SubtitleOverlay(QWidget):
         # Header background
         hdr_rgba = _hex_to_rgba(s["header_color"], s["header_opacity"])
         self._handle.setStyleSheet(f"background: {hdr_rgba}; border-radius: 4px;")
-        # Window opacity
-        self.setWindowOpacity(s["window_opacity"] / 100.0)
+        # Window opacity (idle fade uses this as its baseline)
+        self._base_opacity = s["window_opacity"] / 100.0
+        self._kick_idle()
         # Update all existing messages
         ChatMessage._current_style = s
         for msg in self._messages.values():
@@ -1449,37 +1492,47 @@ class SubtitleOverlay(QWidget):
             return
 
         from datetime import datetime
-        suffix = {"original": "original", "translation": "translation", "both": "all"}.get(mode, "all")
-        default_name = f"livetrans_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{suffix}.txt"
+        suffix = {
+            "original": "original",
+            "translation": "translation",
+            "both": "all",
+            "srt": "subtitles",
+            "vtt": "subtitles",
+        }.get(mode, "all")
+        ext = {"srt": "srt", "vtt": "vtt"}.get(mode, "txt")
+        default_name = (
+            f"livetrans_{datetime.now().strftime('%Y%m%d_%H%M%S')}_{suffix}.{ext}"
+        )
         path, _ = QFileDialog.getSaveFileName(
             parent or self,
             t("export_dialog_title"),
             default_name,
-            t("export_filter"),
+            f"*.{ext}" if ext != "txt" else t("export_filter"),
         )
         if not path:
             return
 
-        lines = []
-        for msg_id in sorted(self._messages.keys()):
-            msg = self._messages[msg_id]
-            ts = msg._timestamp
-            orig = msg._original or ""
-            trans = msg._translated or ""
-            if mode == "original":
-                lines.append(f"[{ts}] {orig}")
-            elif mode == "translation":
-                if trans:
-                    lines.append(f"[{ts}] {trans}")
-            else:
-                lines.append(f"[{ts}] {orig}")
-                if trans:
-                    lines.append(f"  -> {trans}")
-                lines.append("")
+        entries = [
+            (
+                self._messages[mid]._timestamp,
+                self._messages[mid]._original or "",
+                self._messages[mid]._translated or "",
+            )
+            for mid in sorted(self._messages.keys())
+        ]
+        if mode in ("srt", "vtt"):
+            cues = subtitle_export.build_cues(entries)
+            body = (
+                subtitle_export.to_srt(cues)
+                if mode == "srt"
+                else subtitle_export.to_vtt(cues)
+            )
+        else:
+            body = subtitle_export.to_plain(entries, mode)
 
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                f.write("\n".join(lines).rstrip() + "\n")
+            with open(path, "w", encoding="utf-8", newline="") as f:
+                f.write(body if body.endswith("\n") else body + "\n")
         except OSError as e:
             QMessageBox.critical(
                 parent or self,
