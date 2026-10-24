@@ -1,3 +1,4 @@
+import asr_filter
 """
 LiveTranslate - Phase 0 Prototype
 Real-time audio translation using WASAPI loopback + faster-whisper + LLM.
@@ -1382,13 +1383,18 @@ class LiveTranslateApp:
         """Return a reason string if ASR text is near-certain silence/noise
         hallucination (to drop), else "" (keep).
 
-        Deliberately conservative: it only catches number soups and segments the
-        model itself flags as no-speech. Ordinary lecture phrases such as
-        'спасибо за просмотр/внимание' are NEVER filtered (teachers really say them).
+        Deliberately conservative: number soups, segments the model flags as
+        no-speech, and a high-precision blocklist of Whisper's memorised boilerplate
+        (see asr_filter.py). 'спасибо за внимание' stays allowed — real lecturers
+        say it; 'спасибо за просмотр' / 'Продолжение следует' / subtitle credits do
+        not appear in a genuine lecture and are dropped.
         """
         t = (text or "").strip()
         if not t:
             return "empty"
+        _boiler = asr_filter.boilerplate_reason(t)
+        if _boiler:
+            return f"boilerplate hallucination: {_boiler}"
         letters = sum(1 for c in t if c.isalpha())
         nums = self._HALL_NUM_RE.findall(t)
         alnum = sum(1 for c in t if c.isalnum())
