@@ -1,4 +1,6 @@
 import ctypes
+
+import ui_theme
 import os
 
 import psutil
@@ -340,10 +342,10 @@ class ChatMessage(QFrame):
     def apply_style(self, s: dict):
         self._header_label.setText(self._build_header_html(s))
         self._header_label.setFont(
-            QFont(s["original_font_family"], s["original_font_size"])
+            QFont(s["original_font_family"], ui_theme.CHAT_META_PT)
         )
         self._trans_label.setFont(
-            QFont(s["translation_font_family"], s["translation_font_size"])
+            QFont(s["translation_font_family"], ui_theme.CHAT_TRANS_PT)
         )
         if self._translated:
             if self._compact_mode:
@@ -352,7 +354,7 @@ class ChatMessage(QFrame):
                 )
             else:
                 self._trans_label.setText(
-                    f'<span style="color:{s["translation_color"]}; font-weight:bold; font-size:{s["translation_font_size"] + 2}pt;">{_escape(self._translated)}</span>'
+                    f'<span style="color:{s["translation_color"]}; font-weight:600; font-size:{ui_theme.CHAT_TRANS_PT}pt;">{_escape(self._translated)}</span>'
                 )
         self._apply_bubble_style()
 
@@ -972,7 +974,10 @@ class SubtitleOverlay(QWidget):
         self._click_through = False
         self._height_before_compact = None
         self._mode_anim = None
-        self._view_mode = "bar"  # "chat" (bubbles) | "bar" (lecture subtitle bar)
+        # NOTE: must match _setup_ui(), which starts with the scroll list
+        # visible and the lecture bar hidden. A "bar" default here made
+        # set_view_mode("bar") a no-op, so the bar never rendered on launch.
+        self._view_mode = "chat"  # "chat" (bubbles) | "bar" (lecture subtitle bar)
         self._pos_save_timer = QTimer(self)
         self._pos_save_timer.setSingleShot(True)
         self._pos_save_timer.setInterval(500)
@@ -1076,25 +1081,25 @@ class SubtitleOverlay(QWidget):
 
         # Lecture subtitle bar view (A mode): big translation + small original
         self._subtitle_bar = QWidget()
-        self._subtitle_bar.setStyleSheet(
-            "background: qlineargradient(x1:0,y1:0,x2:1,y2:1,"
-            "stop:0 rgba(22,26,40,230), stop:1 rgba(10,13,20,208));"
-            "border-radius: 12px; border: 1px solid rgba(255,255,255,24);"
-        )
+        self._subtitle_bar.setStyleSheet(ui_theme.BAR_QSS)
         bar_layout = QVBoxLayout(self._subtitle_bar)
-        bar_layout.setContentsMargins(20, 16, 20, 16)
-        bar_layout.setSpacing(8)
+        bar_layout.setContentsMargins(ui_theme.PAD_H, ui_theme.PAD_V, ui_theme.PAD_H, ui_theme.PAD_V)
+        bar_layout.setSpacing(ui_theme.GAP_LINES)
         self._bar_trans_label = QLabel(t("bar_placeholder"))
         self._bar_trans_label.setFont(
-            QFont("Microsoft YaHei", 40, QFont.Weight.Bold)
+            QFont("Microsoft YaHei", ui_theme.TRANS_PT_DEFAULT, QFont.Weight.DemiBold)
         )
-        self._bar_trans_label.setStyleSheet("color: #ffffff; background: transparent;")
+        self._bar_trans_label.setStyleSheet(ui_theme.TRANS_LABEL_QSS)
         self._bar_trans_label.setWordWrap(True)
         self._bar_trans_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         bar_layout.addWidget(self._bar_trans_label)
+        separator = QFrame()
+        separator.setFixedHeight(1)
+        separator.setStyleSheet("background: rgba(255,255,255,18); border: none;")
+        bar_layout.addWidget(separator)
         self._bar_orig_label = QLabel("")
-        self._bar_orig_label.setFont(QFont("Microsoft YaHei", 24))
-        self._bar_orig_label.setStyleSheet("color: #c6ccdd; background: transparent;")
+        self._bar_orig_label.setFont(QFont("Microsoft YaHei", ui_theme.ORIG_PT_DEFAULT))
+        self._bar_orig_label.setStyleSheet(ui_theme.ORIG_LABEL_QSS)
         self._bar_orig_label.setWordWrap(True)
         self._bar_orig_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         bar_layout.addWidget(self._bar_orig_label)
@@ -1130,6 +1135,7 @@ class SubtitleOverlay(QWidget):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self._relayout_bar_width()
         self._schedule_pos_save()
 
     def set_running(self, running: bool):
@@ -1236,15 +1242,53 @@ class SubtitleOverlay(QWidget):
     def _on_update_asr_device(self, device: str):
         self._monitor.update_asr_device(device)
 
+    def _bar_available_width(self) -> int:
+        """Usable text width inside the lecture bar (without paddings)."""
+        max_w = max(320, int(self.width() * ui_theme.MAX_BAR_WIDTH_RATIO))
+        return max(160, max_w - 2 * ui_theme.PAD_H)
+
+    def _fit_bar_text(self, text: str, max_lines: int) -> str:
+        """Trim to `max_lines` with an ellipsis so the bar can never clip text.
+
+        A caption bar has a fixed height; silently cutting the last line (the old
+        behaviour) loses information and looks broken. Ellipsis is explicit.
+        """
+        if not text:
+            return text
+        from PyQt6.QtGui import QFontMetrics
+
+        fm = QFontMetrics(self._bar_trans_label.font())
+        # averageCharWidth underestimates CJK/Cyrillic width by ~25%,
+        # which let long lines wrap past the intended line budget.
+        per_char = max(6, int(fm.averageCharWidth() * 1.25))
+        per_line = max(6, self._bar_available_width() // per_char)
+        limit = per_line * max(1, max_lines)
+        if len(text) <= limit:
+            return text
+        return text[: max(1, limit - 1)].rstrip() + "…"
+
     def _sync_bar(self, msg):
         """Live-update the lecture subtitle bar from a teacher message."""
         if self._view_mode != "bar" or getattr(msg, "speaker", "teacher") != "teacher":
             return
         if msg._translated:
-            self._bar_trans_label.setText(_escape(msg._translated))
-            self._bar_orig_label.setText(_escape(msg._original))
+            self._bar_trans_label.setText(
+                _escape(
+                    self._fit_bar_text(
+                        msg._translated, ui_theme.BAR_MAX_TRANS_LINES
+                    )
+                )
+            )
+            self._bar_orig_label.setText(
+                _escape(
+                    self._fit_bar_text(msg._original, ui_theme.BAR_MAX_ORIG_LINES)
+                )
+            )
         else:
-            self._bar_trans_label.setText(_escape(msg._original) or t("bar_placeholder"))
+            self._bar_trans_label.setText(
+                _escape(self._fit_bar_text(msg._original, ui_theme.BAR_MAX_TRANS_LINES))
+                or t("bar_placeholder")
+            )
             self._bar_orig_label.setText("")
 
     def _refresh_bar(self):
@@ -1268,6 +1312,10 @@ class SubtitleOverlay(QWidget):
         bar = mode == "bar"
         self._scroll.setVisible(not bar)
         self._subtitle_bar.setVisible(bar)
+        self._relayout_bar_width()
+        container_layout = self._container.layout()
+        if container_layout is not None:
+            container_layout.activate()
         if hasattr(self, "_handle"):
             self._handle.set_view_label(mode)
         if bar:
@@ -1339,6 +1387,32 @@ class SubtitleOverlay(QWidget):
         sb = self._scroll.verticalScrollBar()
         sb.setValue(sb.maximum())
 
+    def _apply_bar_typography(self, s: dict):
+        """Bar fonts scale with width instead of a fixed 38 pt floor."""
+        width = max(self.width(), 480)
+        trans_pt = ui_theme.bar_translation_pt(
+            int(width * ui_theme.MAX_BAR_WIDTH_RATIO) - 2 * ui_theme.PAD_H,
+            base_size=ui_theme.TRANS_PT_DEFAULT,
+        )
+        self._bar_trans_label.setFont(
+            QFont(s["translation_font_family"], trans_pt, QFont.Weight.DemiBold)
+        )
+        self._bar_orig_label.setFont(
+            QFont(s["original_font_family"], ui_theme.bar_original_pt())
+        )
+
+    def _relayout_bar_width(self):
+        """Keep the lecture bar from stretching edge to edge."""
+        if not hasattr(self, "_subtitle_bar"):
+            return
+        max_w = max(320, int(self.width() * ui_theme.MAX_BAR_WIDTH_RATIO))
+        self._subtitle_bar.setMaximumWidth(max_w)
+        layout = self._container.layout()
+        if layout is not None:
+            layout.setAlignment(
+                self._subtitle_bar, Qt.AlignmentFlag.AlignHCenter
+            )
+
     def apply_style(self, style: dict):
         s = {**DEFAULT_STYLE, **style}
         # Migrate old single font_family to split fields
@@ -1359,13 +1433,8 @@ class SubtitleOverlay(QWidget):
         ChatMessage._current_style = s
         for msg in self._messages.values():
             msg.apply_style(s)
-        # Lecture bar fonts follow the same style (translation kept large & bold)
-        self._bar_trans_label.setFont(
-            QFont(s["translation_font_family"], max(38, s["translation_font_size"]), QFont.Weight.Bold)
-        )
-        self._bar_orig_label.setFont(
-            QFont(s["original_font_family"], max(22, min(26, s["original_font_size"])))
-        )
+        # Lecture bar typography: responsive to the window width (see ui_theme)
+        self._apply_bar_typography(s)
 
     def export_messages(self, mode: str, parent=None):
         """Export captured messages to a .txt file.
