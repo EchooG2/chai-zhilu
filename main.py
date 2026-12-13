@@ -2160,6 +2160,122 @@ def main():
     panel.speaking_btn_changed.connect(live_trans.set_speaking_btn)
     overlay.view_mode_changed.connect(live_trans._on_overlay_view_mode)
 
+    # --- 可选：独立文字翻译窗 ---------------------------------------------
+    # 设计要点：开关关闭时 text_panel 模块根本不会被 import，窗口不会被创建，
+    # 主界面与加这个功能之前完全一致。窗口是独立顶层窗，不占主面板布局。
+    _tp = {"win": None, "action": None, "hotkey": None}
+
+    def _tp_cfg():
+        return (panel.get_settings() or {}).get("text_panel") or {}
+
+    def _tp_persist(cfg):
+        """只接收窗口自己的状态；enabled 由设置页的复选框独占，避免互相覆盖。"""
+        try:
+            settings = panel.get_settings()
+            tp = dict(settings.get("text_panel") or {})
+            for key in ("x", "y", "w", "h", "top", "watch_clip"):
+                if key in cfg:
+                    tp[key] = cfg[key]
+            settings["text_panel"] = tp
+            panel._current_settings["text_panel"] = tp
+            from control_panel import _save_settings
+
+            _save_settings(settings)
+        except Exception as _e:
+            log.warning(f"text_panel settings not saved: {_e}")
+
+    def _tp_create():
+        if _tp["win"] is None:
+            # config.yaml 里的 translation.api_key 常常是空的（真实密钥只存在
+            # 模型列表里），启动早期的翻译器可能还没切到带密钥的实例。这里先
+            # 兜一次，保证小窗一打开就能翻译。
+            if not getattr(live_trans._translator, "_api_key_configured", False):
+                _model = panel.get_active_model()
+                if _model and str(_model.get("api_key") or "").strip():
+                    live_trans._on_model_changed(_model)
+                    log.info("文字翻译窗：翻译器缺少密钥，已按当前模型设置重建")
+            from text_panel import TextPanel
+
+            _tp["win"] = TextPanel(
+                lambda: live_trans._translator,
+                settings=_tp_cfg(),
+                on_persist=_tp_persist,
+            )
+            log.info("文字翻译窗已创建")
+        return _tp["win"]
+
+    def _tp_show():
+        win = _tp_create()
+        win.show()
+        win.raise_()
+        win.activateWindow()
+        win._input.setFocus()
+        win._input.selectAll()
+
+    def _tp_toggle():
+        _tp_create().summon()
+
+    def _tp_destroy():
+        if _tp["win"] is not None:
+            try:
+                # 先断开剪贴板监听，否则窗口销毁后 dataChanged 还可能打进来
+                _tp["win"].shutdown()
+                _tp["win"]._persist()
+                _tp["win"]._persist_timer.stop()
+                _tp["win"].hide()
+                _tp["win"].deleteLater()
+            except Exception as _e:
+                log.warning(f"text_panel destroy failed: {_e}")
+            _tp["win"] = None
+
+    def _tp_hotkey_start():
+        if _tp["hotkey"] is not None:
+            return
+        try:
+            gh = GlobalHotkey("ctrl+alt+t", hotkey_id=0x1A2C)
+            if gh.register(app):
+                gh.activated.connect(_tp_toggle)
+                _tp["hotkey"] = gh
+                log.info("文字翻译窗热键已注册：Ctrl+Alt+T")
+            else:
+                log.warning("文字翻译窗热键被占用：Ctrl+Alt+T（托盘菜单仍可用）")
+        except Exception as _e:
+            log.warning(f"文字翻译窗热键注册失败：{_e}")
+
+    def _tp_hotkey_stop():
+        if _tp["hotkey"] is not None:
+            try:
+                _tp["hotkey"].unregister()
+            except Exception:
+                pass
+            _tp["hotkey"] = None
+
+    def _tp_apply(enabled):
+        if enabled:
+            if _tp["action"] is not None:
+                _tp["action"].setVisible(True)
+            _tp_hotkey_start()
+        else:
+            _tp_destroy()
+            if _tp["action"] is not None:
+                _tp["action"].setVisible(False)
+            _tp_hotkey_stop()
+
+    # 记录上一次的勾选状态：只有在「从关到开」的那一刻才自动弹出窗口，
+    # 程序启动时即使功能已启用也只注册热键、不打扰用户。
+    _tp_state = {"enabled": bool(_tp_cfg().get("enabled", False))}
+
+    def _on_text_panel_setting(settings):
+        enabled = bool((settings.get("text_panel") or {}).get("enabled", False))
+        if enabled == _tp_state["enabled"]:
+            return
+        _tp_state["enabled"] = enabled
+        _tp_apply(enabled)
+        if enabled:
+            _tp_show()
+
+    panel.settings_changed.connect(_on_text_panel_setting)
+
     def _deferred_init():
         panel._apply_settings()
         models = panel.get_settings().get("models", [])
@@ -2382,6 +2498,10 @@ def main():
     # --- Show log / panel ---
     log_action = QAction(t("tray_show_log"))
     panel_action = QAction(t("tray_show_panel"))
+    text_action = QAction(t("tray_text_panel"))
+    _tp["action"] = text_action
+    text_action.setVisible(_tp_state["enabled"])
+    text_action.triggered.connect(_tp_toggle)
 
     def on_toggle_log():
         if log_window.isVisible():
@@ -2401,6 +2521,9 @@ def main():
     panel_action.triggered.connect(on_toggle_panel)
     menu.addAction(panel_action)
     menu.addAction(log_action)
+    menu.addAction(text_action)
+    if _tp_state["enabled"]:
+        _tp_hotkey_start()
     menu.addSeparator()
 
     # --- Overlay submenu (click-through, topmost, auto-scroll, taskbar) ---

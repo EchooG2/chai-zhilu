@@ -1,6 +1,8 @@
 import json
 import logging
 import os
+import re
+import threading
 import time
 from collections import OrderedDict
 from pathlib import Path
@@ -126,6 +128,39 @@ def _cache_size_default() -> int:
 
 GLOSSARY_FILE = Path(__file__).parent / "glossary.txt"
 
+# --- script sniffing -------------------------------------------------------
+# A glossary line is written in one direction only (e.g. "Формализация =>
+# 形式化").  Injecting it blindly into a prompt for the opposite direction used
+# to confuse the model badly enough to burn the whole token budget and return
+# an empty string, so every entry is classified by the script it is written in
+# and only matched pairs are injected -- reversed when needed.
+_KANA_RE = re.compile(r"[\u3040-\u30ff]")
+_HANGUL_RE = re.compile(r"[\uac00-\ud7af]")
+_HAN_RE = re.compile(r"[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+_CYRILLIC_RE = re.compile(r"[\u0400-\u04ff]")
+_LATIN_RE = re.compile(r"[A-Za-z]")
+
+
+def script_language(text: str):
+    """Best-effort language code for a short string, by writing system only.
+
+    This is deliberately coarse: it only has to tell Russian from Chinese from
+    English, which is all the glossary needs to know.
+    """
+    if not text:
+        return None
+    if _KANA_RE.search(text):
+        return "ja"
+    if _HANGUL_RE.search(text):
+        return "ko"
+    if _HAN_RE.search(text):
+        return "zh"
+    if _CYRILLIC_RE.search(text):
+        return "ru"
+    if _LATIN_RE.search(text):
+        return "en"
+    return None
+
 
 def _load_glossary() -> dict:
     """Load 'source => target' pairs from glossary.txt (missing file = opt-out).
@@ -156,6 +191,18 @@ def _load_glossary() -> dict:
     if terms:
         log.info(f"Glossary loaded: {len(terms)} term(s) from {GLOSSARY_FILE.name}")
     return terms
+
+
+# Serialises glossary reloads: several translation threads share one dict.
+_GLOSSARY_LOCK = threading.Lock()
+
+
+def _glossary_mtime() -> float:
+    """Modification time of glossary.txt (0.0 when the file is absent)."""
+    try:
+        return GLOSSARY_FILE.stat().st_mtime
+    except OSError:
+        return 0.0
 
 
 class _TranslationCache:
@@ -333,6 +380,8 @@ class Translator:
         self._api_key_configured = bool(str(api_key or "").strip())
         self._cache = _TranslationCache(_cache_size_default())
         self._glossary = _load_glossary()
+        self._glossary_mtime = _glossary_mtime()
+        self._glossary_checked_at = time.monotonic()
         self._no_system_role = no_system_role
         if thinking_style is None:
             # Legacy configs only carry the no_think bool
@@ -387,6 +436,79 @@ class Translator:
     def clear_history(self):
         self._history.clear()
 
+    def reload_glossary(self) -> int:
+        """Re-read glossary.txt and return the new term count.
+
+        The update is done **in place**: clones created by
+        ``with_target_language`` share this very dict object, so replacing it
+        would leave every clone stuck on the previous terms.
+        """
+        try:
+            fresh = _load_glossary()
+        except Exception as e:  # defensive: never break a live translation
+            log.warning(f"Glossary reload failed: {e}")
+            return len(self._glossary)
+        changed = fresh != self._glossary
+        with _GLOSSARY_LOCK:
+            self._glossary.clear()
+            self._glossary.update(fresh)
+        self._glossary_mtime = _glossary_mtime()
+        self._glossary_checked_at = time.monotonic()
+        if changed:
+            # 术语变了，缓存里的旧译法就过时了，留着会和新术语打架
+            try:
+                self._cache.clear()
+            except AttributeError:
+                pass
+        return len(self._glossary)
+
+    def maybe_reload_glossary(self, min_interval: float = 2.0) -> bool:
+        """Reload when glossary.txt changed on disk. True when reloaded.
+
+        Throttled because this runs on the hot translation path: at most one
+        stat() every ``min_interval`` seconds.
+        """
+        now = time.monotonic()
+        if now - getattr(self, "_glossary_checked_at", 0.0) < min_interval:
+            return False
+        self._glossary_checked_at = now
+        if _glossary_mtime() == getattr(self, "_glossary_mtime", 0.0):
+            return False
+        self.reload_glossary()
+        return True
+
+    def add_glossary_term(self, source: str, target: str) -> bool:
+        """Append one ``source => target`` line to glossary.txt and reload.
+
+        Returns False when the pair is empty, identical, or already known in
+        either direction.
+        """
+        source, target = (source or "").strip(), (target or "").strip()
+        if not source or not target or source == target:
+            return False
+        if source in self._glossary:
+            return False
+        if self._glossary.get(target) == source:
+            return False  # stored the other way round; mapping is symmetric
+        try:
+            text = ""
+            if GLOSSARY_FILE.exists():
+                text = GLOSSARY_FILE.read_text("utf-8", errors="replace")
+            if not text.strip():
+                text = (
+                    "# 术语表：每行 `原文 => 译文`，以 # 开头为注释。\n"
+                    "# 方向随便写，翻译器会按语种自动翻转。\n"
+                )
+            if not text.endswith("\n"):
+                text += "\n"
+            GLOSSARY_FILE.write_text(text + f"{source} => {target}\n", "utf-8")
+        except OSError as e:
+            log.warning(f"Could not write glossary: {e}")
+            return False
+        self.reload_glossary()
+        log.info(f"Glossary term added: {source} => {target}")
+        return True
+
     def _format_context(self) -> str:
         if self._context_turns <= 0 or not self._history:
             return ""
@@ -404,6 +526,8 @@ class Translator:
         t._api_key_configured = self._api_key_configured
         t._cache = self._cache
         t._glossary = self._glossary
+        t._glossary_mtime = getattr(self, "_glossary_mtime", 0.0)
+        t._glossary_checked_at = getattr(self, "_glossary_checked_at", 0.0)
         t._no_system_role = self._no_system_role
         t._thinking_style = self._thinking_style
         t._json_response = self._json_response
@@ -422,7 +546,28 @@ class Translator:
         t._last_completion_tokens = 0
         return t
 
-    def _build_system_prompt(self, source_lang):
+    def _glossary_pairs_for(self, source_lang, target_lang=None):
+        """Glossary entries that apply to this direction, as (source, target).
+
+        Entries are stored in whichever direction they were written.  An entry
+        whose stored direction is the reverse of the requested one is returned
+        flipped, so a Russian->Chinese glossary still helps Chinese->Russian.
+        Entries that match neither direction are dropped instead of being
+        injected backwards.
+        """
+        tgt = target_lang or self._target_language
+        if source_lang in (None, "", "auto"):
+            return []
+        pairs = []
+        for src, dst in self._glossary.items():
+            ls, lt = script_language(src), script_language(dst)
+            if ls == source_lang and lt == tgt:
+                pairs.append((src, dst))
+            elif lt == source_lang and ls == tgt:
+                pairs.append((dst, src))
+        return pairs
+
+    def _build_system_prompt(self, source_lang, terms=None):
         src = LANGUAGE_DISPLAY.get(source_lang, source_lang)
         tgt = LANGUAGE_DISPLAY.get(self._target_language, self._target_language)
         try:
@@ -434,13 +579,15 @@ class Translator:
         except (KeyError, IndexError, ValueError) as e:
             log.warning(f"Bad prompt template, falling back to default: {e}")
             prompt = DEFAULT_PROMPT.format(source_lang=src, target_lang=tgt)
-        if self._glossary:
-            terms = "\n".join(
-                f"- {src} -> {tgt}" for src, tgt in self._glossary.items()
-            )
+        if terms is None:
+            terms = self._glossary_pairs_for(source_lang)
+        if terms:
+            body = "\n".join(f"{a} = {b}" for a, b in terms)
             prompt += (
-                "\n\nTerminology (use these exact renderings; never "
-                "paraphrase or transliterate them):\n" + terms
+                "\n\nTerminology - translate these exactly as shown: the left "
+                f"side is the {src} term, the right side is the required {tgt} "
+                "rendering. Never paraphrase, translate or transliterate the "
+                "right side:\n" + body
             )
         if self._json_response:
             prompt += '\nRespond in JSON format: {"t": "translated text"}'
@@ -524,17 +671,29 @@ class Translator:
 
     def translate(self, text: str, source_language: str = "en"):
         self._ensure_api_key()
+        self.maybe_reload_glossary()
         key = self._cache_key(text, source_language)
         cached = self._cache.get(key)
         if cached is not None:
             log.debug(f"TL cache hit: {text[:40]!r}")
             return cached
         self._cache.put(key, None)  # count the miss before the call
-        system_prompt = self._build_system_prompt(source_language)
+        terms = self._glossary_pairs_for(source_language)
+        system_prompt = self._build_system_prompt(source_language, terms)
         if self._streaming:
             result = self._translate_streaming(system_prompt, text)
         else:
             result = self._translate_sync(system_prompt, text)
+        if not result.strip() and terms:
+            # A glossary that fights the request can make the model spend the
+            # whole budget reasoning and return nothing.  Better an untuned
+            # translation than a blank one.
+            log.warning(
+                "Empty translation with glossary applied - retrying without it"
+            )
+            result = self._translate_sync(
+                self._build_system_prompt(source_language, []), text
+            )
         if self._check_repetition(result):
             raise RepetitionError(result)
         self._append_history(text, result)
@@ -550,15 +709,24 @@ class Translator:
         Caller should use the last yielded value as the final result.
         """
         self._ensure_api_key()
+        self.maybe_reload_glossary()
         key = self._cache_key(text, source_language)
         cached = self._cache.get(key)
         if cached is not None:
             log.debug(f"TL cache hit (iter): {text[:40]!r}")
             yield cached
             return
-        system_prompt = self._build_system_prompt(source_language)
+        terms = self._glossary_pairs_for(source_language)
+        system_prompt = self._build_system_prompt(source_language, terms)
         if not self._streaming:
             result = self._translate_sync(system_prompt, text)
+            if not result.strip() and terms:
+                log.warning(
+                    "Empty translation with glossary applied - retrying without it"
+                )
+                result = self._translate_sync(
+                    self._build_system_prompt(source_language, []), text
+                )
             self._append_history(text, result)
             self._cache.put(key, result)
             yield result
@@ -597,6 +765,14 @@ class Translator:
         if self._json_response:
             result = self._extract_json_translation(result)
         self._warn_if_thinking_burned(result)
+        if not result.strip() and terms:
+            log.warning(
+                "Empty streaming translation with glossary applied - retrying "
+                "without it"
+            )
+            result = self._translate_sync(
+                self._build_system_prompt(source_language, []), text
+            )
         if self._check_repetition(result):
             raise RepetitionError(result)
         self._append_history(text, result)

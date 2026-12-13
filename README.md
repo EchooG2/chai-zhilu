@@ -28,6 +28,8 @@ Works with any system audio — videos, livestreams, voice chat. No player modif
 - **Per-model settings**: Streaming, structured output (JSON), context history, disable thinking
 - **Microphone mix-in**: Optionally mix microphone input with system audio for ASR
 - **Low-latency VAD**: 32ms chunks + Silero VAD with adaptive silence detection
+- **Text translation window** (optional): separate window, paste Russian/Chinese text and get a translation; literal and terminology-explanation modes
+- **Glossary book**: save a looked-up term into `glossary.txt` with one click; live subtitles pick it up immediately, and manual edits hot-reload within 2 s
 - **Transparent overlay**: Always-on-top, click-through, draggable, 14 color themes
 - **CUDA acceleration**: GPU-accelerated ASR inference
 - **Auto model management**: Setup wizard, ModelScope / HuggingFace dual sources

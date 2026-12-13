@@ -89,3 +89,6 @@ subtitle:
   display_duration: 5.0
   # Window opacity (0.0 - 1.0)
   opacity: 0.95
+  # Archive every session to sessions/YYYY-MM-DD_HH-MM-SS.srt (one file per run,
+  # written incrementally, survives the 50-message display cap). false disables.
+  session_log: true

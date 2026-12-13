@@ -1,5 +1,6 @@
 import ctypes
 
+import session_log
 import session_stats
 import subtitle_export
 import ui_theme
@@ -1022,6 +1023,21 @@ class SubtitleOverlay(QWidget):
         self._config = config
         self._messages = {}
         self._max_messages = 50
+
+        # Session archive: one SRT per program run, independent of the
+        # 50-message display cap above, so nothing scrolls out of reach.
+        cfg = config or {}
+        self._session_log = session_log.SessionLog(
+            os.path.dirname(os.path.abspath(__file__)),
+            enabled=bool(cfg.get("session_log", True)),
+        )
+        self._session_timer = QTimer(self)
+        self._session_timer.setInterval(4000)
+        self._session_timer.timeout.connect(self._session_log.flush)
+        self._session_timer.start()
+        _app = QApplication.instance()
+        if _app is not None:
+            _app.aboutToQuit.connect(self._session_log.close)
         self._click_through = False
         self._height_before_compact = None
         self._mode_anim = None
@@ -1395,6 +1411,7 @@ class SubtitleOverlay(QWidget):
             msg_id, timestamp, original, source_lang, asr_ms, speaker=speaker
         )
         self._messages[msg_id] = msg
+        self._session_log.add(msg_id, timestamp, original)
         self._kick_idle()
 
         # Speaker alignment: teacher left, me right
@@ -1426,6 +1443,9 @@ class SubtitleOverlay(QWidget):
 
     @pyqtSlot(int, str, float)
     def _on_update_translation(self, msg_id, translated, translate_ms):
+        # Log first: the widget may already be gone (50-message cap), but the
+        # archive keeps every message of the session.
+        self._session_log.set_translation(msg_id, translated)
         msg = self._messages.get(msg_id)
         if msg:
             msg.set_translation(translated, translate_ms)

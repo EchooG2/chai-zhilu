@@ -8,6 +8,7 @@ from PyQt6.QtCore import Qt, QTimer, pyqtSignal
 from PyQt6.QtGui import QFont
 from PyQt6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QColorDialog,
     QComboBox,
     QDoubleSpinBox,
@@ -412,36 +413,35 @@ class ControlPanel(QWidget):
         self._audio_device = QComboBox()
         self._audio_device.addItem(t("audio_disabled"))
         self._audio_device.addItem(t("system_default"))
-        try:
-            from audio_capture import list_output_devices
-
-            for name in list_output_devices():
-                self._audio_device.addItem(name)
-        except Exception:
-            pass
+        self._populate_devices(self._audio_device, "output")
         saved_audio = s.get("audio_device")
         if saved_audio == "__disabled__":
             self._audio_device.setCurrentIndex(0)
         elif saved_audio:
             idx = self._audio_device.findText(saved_audio)
-            if idx >= 0:
-                self._audio_device.setCurrentIndex(idx)
+            # Saved device may be gone (headset unplugged) -> system default
+            self._audio_device.setCurrentIndex(idx if idx >= 0 else 1)
         else:
             self._audio_device.setCurrentIndex(1)  # system default
+
+        self._audio_refresh = QPushButton("⟳")
+        self._audio_refresh.setFixedSize(28, 26)
+        self._audio_refresh.setToolTip(t("refresh_devices"))
+        self._audio_refresh.clicked.connect(self._refresh_devices)
+        audio_row = QWidget()
+        audio_row_layout = QHBoxLayout(audio_row)
+        audio_row_layout.setContentsMargins(0, 0, 0, 0)
+        audio_row_layout.setSpacing(4)
+        audio_row_layout.addWidget(self._audio_device, 1)
+        audio_row_layout.addWidget(self._audio_refresh)
         asr_layout.addWidget(QLabel(t("label_audio")), 6, 0)
-        asr_layout.addWidget(self._audio_device, 6, 1)
+        asr_layout.addWidget(audio_row, 6, 1)
         self._audio_device.currentIndexChanged.connect(self._auto_save)
 
         self._mic_device = QComboBox()
         self._mic_device.addItem(t("mic_disabled"))
         self._mic_device.addItem(t("system_default"))
-        try:
-            from audio_capture import list_input_devices
-
-            for name in list_input_devices():
-                self._mic_device.addItem(name)
-        except Exception:
-            pass
+        self._populate_devices(self._mic_device, "input")
         saved_mic = s.get("mic_device")
         if saved_mic:
             if saved_mic in ("__default__", "default"):
@@ -453,6 +453,17 @@ class ControlPanel(QWidget):
         asr_layout.addWidget(QLabel(t("label_mic")), 7, 0)
         asr_layout.addWidget(self._mic_device, 7, 1)
         self._mic_device.currentIndexChanged.connect(self._auto_save)
+
+        # Live capture status: tells you which endpoint is actually being
+        # recorded right now, and whether it is recovering.
+        self._audio_status = QLabel("")
+        self._audio_status.setStyleSheet("color: #777; font-size: 11px;")
+        self._audio_status.setWordWrap(True)
+        asr_layout.addWidget(self._audio_status, 10, 0, 1, 2)
+        self._status_timer = QTimer(self)
+        self._status_timer.timeout.connect(self._update_audio_status)
+        self._status_timer.start(1000)
+        self._update_audio_status()
 
         self._hub_combo = QComboBox()
         self._hub_combo.addItems([t("hub_modelscope"), t("hub_huggingface")])
@@ -712,6 +723,20 @@ class ControlPanel(QWidget):
         self._timeout_spin.valueChanged.connect(self._auto_save)
         net_layout.addWidget(self._timeout_spin, 0, 1)
         layout.addWidget(net_group)
+
+        # ── 文字翻译窗（可选功能） ──
+        tp_group = QGroupBox(t("group_text_panel"))
+        tp_layout = QVBoxLayout(tp_group)
+        self._text_panel_cb = QCheckBox(t("label_text_panel_enable"))
+        tp_cfg = s.get("text_panel") or {}
+        self._text_panel_cb.setChecked(bool(tp_cfg.get("enabled", False)))
+        self._text_panel_cb.toggled.connect(self._auto_save)
+        tp_layout.addWidget(self._text_panel_cb)
+        tp_hint = QLabel(t("text_panel_hint"))
+        tp_hint.setWordWrap(True)
+        tp_hint.setStyleSheet("color:#888;")
+        tp_layout.addWidget(tp_hint)
+        layout.addWidget(tp_group)
 
         layout.addStretch()
         return widget
@@ -1499,6 +1524,85 @@ class ControlPanel(QWidget):
     def _auto_save(self):
         self._save_timer.start()
 
+    # ------------------------------------------------------------------
+    # audio device list / live status
+    # ------------------------------------------------------------------
+    def _populate_devices(self, combo, kind):
+        """Append currently available endpoints to a device combo."""
+        try:
+            from audio_capture import list_input_devices, list_output_devices
+
+            names = list_output_devices() if kind == "output" else list_input_devices()
+        except Exception:
+            names = []
+        existing = {combo.itemText(i) for i in range(combo.count())}
+        for name in names:
+            if name not in existing:
+                combo.addItem(name)
+        return names
+
+    def _refresh_devices(self):
+        """Re-enumerate endpoints: add new ones, drop the ones that vanished."""
+        try:
+            from audio_capture import list_input_devices, list_output_devices
+
+            outputs = list_output_devices()
+            inputs = list_input_devices()
+        except Exception as e:
+            log.warning(f"枚举音频设备失败: {e}")
+            return
+
+        for combo, names in ((self._audio_device, outputs), (self._mic_device, inputs)):
+            combo.blockSignals(True)
+            current = combo.currentText()
+            for i in range(combo.count() - 1, 1, -1):
+                if combo.itemText(i) not in names:
+                    combo.removeItem(i)
+            for name in names:
+                if combo.findText(name) < 0:
+                    combo.addItem(name)
+            idx = combo.findText(current)
+            # Selected endpoint disappeared -> fall back to system default
+            combo.setCurrentIndex(idx if idx >= 0 else 1)
+            combo.blockSignals(False)
+
+        # Persist whatever the combo settled on, then push it to the pipeline
+        self._apply_settings()
+        _save_settings(self._current_settings)
+        self._update_audio_status()
+
+    def _update_audio_status(self):
+        """Show which endpoint is actually being captured right now."""
+        try:
+            from audio_capture import active_capture
+
+            cap = active_capture()
+        except Exception:
+            cap = None
+        if cap is None:
+            self._audio_status.setText("")
+            return
+
+        st = cap.status()
+        parts = []
+        state = st.get("loopback_state")
+        if state == "ok":
+            dev = st.get("loopback_device") or "-"
+            parts.append(f'{t("status_capturing")}: {dev}')
+        elif state == "retrying":
+            target = st.get("loopback_target") or "-"
+            parts.append(f'{t("status_retrying")}: {target}')
+        elif state == "disabled":
+            parts.append(t("audio_disabled"))
+
+        mic_state = st.get("mic_state")
+        if mic_state == "ok":
+            parts.append(f'{t("label_mic")} {st.get("mic_device") or "-"}')
+        elif mic_state == "retrying":
+            parts.append(f'{t("label_mic")} {t("status_retrying")}')
+
+        self._audio_status.setText("   |   ".join(parts))
+
     def _do_auto_save(self):
         self._apply_settings()
         _save_settings(self._current_settings)
@@ -1586,6 +1690,10 @@ class ControlPanel(QWidget):
             self._current_settings["auto_save_transcript"] = (
                 self._auto_save_transcript_cb.isChecked()
             )
+        if hasattr(self, "_text_panel_cb"):
+            tp = dict(self._current_settings.get("text_panel") or {})
+            tp["enabled"] = self._text_panel_cb.isChecked()
+            self._current_settings["text_panel"] = tp
         if hasattr(self, "_style_preset"):
             self._current_settings["style"] = self._collect_style()
         safe = {
