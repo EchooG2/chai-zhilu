@@ -157,3 +157,4 @@ main.py                 Entry point & pipeline
 Проект распространяется под **GNU GPL v3.0** ([LICENSE](LICENSE)), поскольку использует PyQt6 (GPL-3.0).
 
 Исходный проект-предшественник **LiveTranslate** (© 2025 Shiro) распространяется под MIT — текст сохранён в [LICENSE-MIT](LICENSE-MIT), подробности в [NOTICE](NOTICE) и [docs/06-licenses.md](docs/06-licenses.md).
+Курсовой проект, МГТУ «СТАНКИН», 2026.
